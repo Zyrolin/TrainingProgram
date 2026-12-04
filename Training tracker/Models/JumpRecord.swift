@@ -65,13 +65,17 @@ class JumpRecord {
 
     /// Оцінка пікової потужності (Вт) за формулою Sayers
     func peakPowerWatts(bodyWeightKg: Double) -> Double? {
-        guard bodyWeightKg > 0, height > 0 else { return nil }
+        Self.peakPowerWatts(heightCm: height, type: type, bodyWeightKg: bodyWeightKg)
+    }
+
+    static func peakPowerWatts(heightCm: Double, type: JumpType, bodyWeightKg: Double) -> Double? {
+        guard bodyWeightKg > 0, heightCm > 0 else { return nil }
         let power: Double
         switch type {
         case .squatJump:
-            power = 51.9 * height + 48.9 * bodyWeightKg - 2007.0
+            power = 51.9 * heightCm + 48.9 * bodyWeightKg - 2007.0
         case .contermovementJump, .dropJump, .boxJump:
-            power = 60.7 * height + 45.3 * bodyWeightKg - 2055.0
+            power = 60.7 * heightCm + 45.3 * bodyWeightKg - 2055.0
         }
         return max(0, power)
     }
