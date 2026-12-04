@@ -7,6 +7,13 @@ struct Training_trackerApp: App {
         WindowGroup {
             MainTabView()
         }
-        .modelContainer(for: [WorkoutRecord.self, Exercise.self, JumpRecord.self])
+        .modelContainer(for: [
+            WorkoutRecord.self,
+            Exercise.self,
+            JumpRecord.self,
+            Template.self,
+            SprintRecord.self,
+            AthleteProfile.self
+        ])
     }
 }
