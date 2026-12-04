@@ -1,0 +1,482 @@
+import Charts
+import SwiftData
+import SwiftUI
+
+enum ProgressPeriod: String, CaseIterable, Identifiable {
+    case week = "Тиждень"
+    case month = "Місяць"
+    case threeMonths = "3 місяці"
+    case allTime = "Весь час"
+
+    var id: String { rawValue }
+
+    var startDate: Date? {
+        let calendar = Calendar.current
+        let now = Date()
+        switch self {
+        case .week:
+            return calendar.date(byAdding: .day, value: -7, to: now)
+        case .month:
+            return calendar.date(byAdding: .month, value: -1, to: now)
+        case .threeMonths:
+            return calendar.date(byAdding: .month, value: -3, to: now)
+        case .allTime:
+            return nil
+        }
+    }
+}
+
+enum SprintChartMetric: String, CaseIterable, Identifiable {
+    case time = "Час (с)"
+    case speed = "Швидкість (м/с)"
+
+    var id: String { rawValue }
+}
+
+struct ProgressDashboardView: View {
+    @Environment(\.modelContext) private var modelContext
+
+    @Query(sort: \JumpRecord.date, order: .forward) private var jumpRecords: [JumpRecord]
+    @Query(sort: \SprintRecord.date, order: .forward) private var sprintRecords: [SprintRecord]
+    @Query(sort: \WorkoutRecord.date, order: .reverse) private var workouts: [WorkoutRecord]
+    @Query private var profiles: [AthleteProfile]
+
+    @State private var selectedPeriod: ProgressPeriod = .month
+    @State private var selectedJumpType: JumpType = .contermovementJump
+    @State private var selectedSprintDistance: Double = 30
+    @State private var selectedSprintMetric: SprintChartMetric = .time
+
+    @State private var weightInput: String = ""
+    @State private var showWeightSavedBanner = false
+    @State private var showWeightError = false
+
+    private let summarySprintDistances: [Double] = [10, 30, 60, 100]
+
+    private var currentProfile: AthleteProfile? {
+        profiles.first
+    }
+
+    private var bodyWeightKg: Double? {
+        currentProfile?.bodyWeightKg
+    }
+
+    private var filteredJumps: [JumpRecord] {
+        let typeFiltered = jumpRecords.filter { $0.type == selectedJumpType }
+        guard let startDate = selectedPeriod.startDate else {
+            return typeFiltered
+        }
+        return typeFiltered.filter { $0.date >= startDate }
+    }
+
+    private var availableSprintDistances: [Double] {
+        let existing = Set(sprintRecords.map(\.distance))
+        let merged = Set(SprintRecord.presetDistances).union(existing)
+        return merged.sorted()
+    }
+
+    private var filteredSprints: [SprintRecord] {
+        let distanceFiltered = sprintRecords.filter {
+            abs($0.distance - selectedSprintDistance) < 0.01
+        }
+        guard let startDate = selectedPeriod.startDate else {
+            return distanceFiltered
+        }
+        return distanceFiltered.filter { $0.date >= startDate }
+    }
+
+    private var jumpPRs: [JumpType: JumpRecord] {
+        JumpAnalytics.personalRecordsByType(from: jumpRecords)
+    }
+
+    private var cnsReadiness: CNSReadinessSummary? {
+        JumpAnalytics.cnsReadiness(from: jumpRecords)
+    }
+
+    private var workoutsInPeriodCount: Int {
+        guard let startDate = selectedPeriod.startDate else { return workouts.count }
+        return workouts.filter { $0.date >= startDate }.count
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                periodSection
+                personalRecordsSection
+                jumpProgressChartSection
+                sprintProgressChartSection
+                if let readiness = cnsReadiness {
+                    cnsSummarySection(readiness)
+                }
+                athleteProfileSection
+            }
+            .navigationTitle("Прогрес")
+            .onAppear {
+                if weightInput.isEmpty, let weight = bodyWeightKg {
+                    weightInput = String(format: "%.1f", weight)
+                }
+            }
+            .alert("Помилка", isPresented: $showWeightError) {
+                Button("Зрозуміло", role: .cancel) {}
+            } message: {
+                Text("Введіть коректну вагу тіла в кілограмах.")
+            }
+        }
+    }
+
+    private var periodSection: some View {
+        Section {
+            Picker("Період", selection: $selectedPeriod) {
+                ForEach(ProgressPeriod.allCases) { period in
+                    Text(period.rawValue).tag(period)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            HStack {
+                summaryMetricPill(title: "Тренувань", value: "\(workoutsInPeriodCount)")
+                summaryMetricPill(title: "Стрибків", value: "\(filteredJumpsCountAllTypes)")
+                summaryMetricPill(title: "Спринтів", value: "\(filteredSprintsCountAllDistances)")
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    private var filteredJumpsCountAllTypes: Int {
+        guard let startDate = selectedPeriod.startDate else { return jumpRecords.count }
+        return jumpRecords.filter { $0.date >= startDate }.count
+    }
+
+    private var filteredSprintsCountAllDistances: Int {
+        guard let startDate = selectedPeriod.startDate else { return sprintRecords.count }
+        return sprintRecords.filter { $0.date >= startDate }.count
+    }
+
+    private func summaryMetricPill(title: String, value: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value)
+                .font(.headline.monospacedDigit())
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 6)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var personalRecordsSection: some View {
+        Section("Особисті рекорди (PR)") {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Стрибки")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: 8),
+                        GridItem(.flexible(), spacing: 8)
+                    ],
+                    spacing: 8
+                ) {
+                    ForEach(JumpType.allCases) { type in
+                        let record = jumpPRs[type]
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(type.shortName)
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.secondary)
+                            if let record {
+                                Text(String(format: "%.1f см", record.height))
+                                    .font(.headline.monospacedDigit())
+                                if let bodyWeightKg,
+                                   let watts = record.peakPowerWatts(bodyWeightKg: bodyWeightKg) {
+                                    Text("\(Int(watts.rounded())) Вт")
+                                        .font(.caption2.monospacedDigit())
+                                        .foregroundStyle(.secondary)
+                                }
+                            } else {
+                                Text("—")
+                                    .font(.headline)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+
+                Divider()
+
+                Text("Спринти")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                LazyVGrid(
+                    columns: [
+                        GridItem(.flexible(), spacing: 8),
+                        GridItem(.flexible(), spacing: 8)
+                    ],
+                    spacing: 8
+                ) {
+                    ForEach(summarySprintDistances, id: \.self) { distance in
+                        let best = bestSprint(for: distance)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("\(Int(distance)) м")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.secondary)
+                            if let best {
+                                Text("\(SprintStopwatch.formatTime(best.time)) с")
+                                    .font(.headline.monospacedDigit())
+                                Text(String(format: "%.2f м/с", best.averageSpeedMPS))
+                                    .font(.caption2.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text("—")
+                                    .font(.headline)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+            }
+            .padding(.vertical, 4)
+        }
+    }
+
+    private var jumpProgressChartSection: some View {
+        Section("Динаміка стрибків") {
+            Picker("Тип стрибка", selection: $selectedJumpType) {
+                ForEach(JumpType.allCases) { type in
+                    Text(type.shortName).tag(type)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            if filteredJumps.isEmpty {
+                ContentUnavailableView(
+                    "Немає даних для графіка",
+                    systemImage: "chart.xyaxis.line",
+                    description: Text("За обраний період немає записів \(selectedJumpType.shortName).")
+                )
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            } else {
+                Chart(filteredJumps) { record in
+                    AreaMark(
+                        x: .value("Дата", record.date),
+                        y: .value("Висота (см)", record.height)
+                    )
+                    .foregroundStyle(Color.blue.opacity(0.12))
+
+                    LineMark(
+                        x: .value("Дата", record.date),
+                        y: .value("Висота (см)", record.height)
+                    )
+                    .foregroundStyle(.blue)
+                    .interpolationMethod(.catmullRom)
+
+                    PointMark(
+                        x: .value("Дата", record.date),
+                        y: .value("Висота (см)", record.height)
+                    )
+                    .foregroundStyle(.blue)
+                }
+                .chartYAxisLabel("см")
+                .chartYScale(domain: .automatic(includesZero: false))
+                .frame(height: 200)
+                .padding(.vertical, 6)
+
+                if let maxRecord = filteredJumps.max(by: { $0.height < $1.height }) {
+                    HStack {
+                        Text("Максимум за період:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(String(format: "%.1f см", maxRecord.height))
+                            .font(.caption.bold().monospacedDigit())
+                    }
+                }
+            }
+        }
+    }
+
+    private var sprintProgressChartSection: some View {
+        Section("Динаміка спринтів") {
+            Picker("Дистанція", selection: $selectedSprintDistance) {
+                ForEach(availableSprintDistances, id: \.self) { distance in
+                    Text("\(Int(distance)) м").tag(distance)
+                }
+            }
+            .pickerStyle(.menu)
+
+            Picker("Метрика", selection: $selectedSprintMetric) {
+                ForEach(SprintChartMetric.allCases) { metric in
+                    Text(metric.rawValue).tag(metric)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            if filteredSprints.isEmpty {
+                ContentUnavailableView(
+                    "Немає даних для графіка",
+                    systemImage: "figure.run",
+                    description: Text("За обраний період немає забігів на \(Int(selectedSprintDistance)) м.")
+                )
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+            } else {
+                Chart(filteredSprints) { record in
+                    let yValue = selectedSprintMetric == .time ? record.time : record.averageSpeedMPS
+
+                    AreaMark(
+                        x: .value("Дата", record.date),
+                        y: .value(selectedSprintMetric.rawValue, yValue)
+                    )
+                    .foregroundStyle(Color.orange.opacity(0.12))
+
+                    LineMark(
+                        x: .value("Дата", record.date),
+                        y: .value(selectedSprintMetric.rawValue, yValue)
+                    )
+                    .foregroundStyle(.orange)
+                    .interpolationMethod(.catmullRom)
+
+                    PointMark(
+                        x: .value("Дата", record.date),
+                        y: .value(selectedSprintMetric.rawValue, yValue)
+                    )
+                    .foregroundStyle(.orange)
+                }
+                .chartYAxisLabel(selectedSprintMetric == .time ? "с" : "м/с")
+                .chartYScale(domain: .automatic(includesZero: false))
+                .frame(height: 200)
+                .padding(.vertical, 6)
+
+                if let best = filteredSprints.min(by: { $0.time < $1.time }) {
+                    HStack {
+                        Text("Кращий результат за період:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(SprintStopwatch.formatTime(best.time)) с (\(String(format: "%.2f", best.averageSpeedMPS)) м/с)")
+                            .font(.caption.bold().monospacedDigit())
+                    }
+                }
+            }
+        }
+    }
+
+    private func cnsSummarySection(_ readiness: CNSReadinessSummary) -> some View {
+        Section("Стан ЦНС") {
+            HStack(spacing: 12) {
+                Image(systemName: readiness.level.iconName)
+                    .font(.title2)
+                    .foregroundStyle(readiness.level.color)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(readiness.level.title)
+                        .font(.headline)
+                        .foregroundStyle(readiness.level.color)
+                    Text(readiness.level.recommendation)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                Text(String(format: "%+.1f%%", readiness.percentDeviation))
+                    .font(.subheadline.bold().monospacedDigit())
+                    .foregroundStyle(readiness.level.color)
+            }
+        }
+    }
+
+    private var athleteProfileSection: some View {
+        Section("Профіль атлета (Sayers)") {
+            HStack {
+                Text("Вага тіла (кг)")
+                Spacer()
+                TextField("Напр. 75.0", text: $weightInput)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .frame(maxWidth: 110)
+                    .textFieldStyle(.roundedBorder)
+            }
+
+            HStack {
+                Button("Зберегти вагу") {
+                    saveBodyWeight()
+                }
+                .buttonStyle(.borderedProminent)
+
+                Spacer()
+
+                if showWeightSavedBanner {
+                    Label("Збережено", systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
+                } else if let bodyWeightKg {
+                    Text("Поточна: \(bodyWeightKg, specifier: "%.1f") кг")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Text("Вага тіла використовується для розрахунку пікової потужності стрибка (Вт) за формулою Sayers.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private func bestSprint(for distance: Double) -> SprintRecord? {
+        sprintRecords
+            .filter { abs($0.distance - distance) < 0.01 }
+            .min { $0.time < $1.time }
+    }
+
+    private func saveBodyWeight() {
+        let trimmed = weightInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        let parsedWeight: Double?
+        if trimmed.isEmpty {
+            parsedWeight = nil
+        } else if let value = SprintStopwatch.parseDecimal(trimmed), value > 0 {
+            parsedWeight = value
+        } else {
+            showWeightError = true
+            return
+        }
+
+        if let existing = currentProfile {
+            existing.bodyWeightKg = parsedWeight
+            existing.updatedAt = Date()
+        } else {
+            let profile = AthleteProfile(bodyWeightKg: parsedWeight)
+            modelContext.insert(profile)
+        }
+        try? modelContext.save()
+
+        showWeightSavedBanner = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            showWeightSavedBanner = false
+        }
+    }
+}
+
+#Preview {
+    ProgressDashboardView()
+        .modelContainer(
+            for: [
+                WorkoutRecord.self,
+                Exercise.self,
+                JumpRecord.self,
+                Template.self,
+                SprintRecord.self,
+                AthleteProfile.self
+            ],
+            inMemory: true
+        )
+}

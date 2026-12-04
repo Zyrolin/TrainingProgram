@@ -1,5 +1,5 @@
-import SwiftUI
 import SwiftData
+import SwiftUI
 
 struct MainTabView: View {
     var body: some View {
@@ -15,6 +15,10 @@ struct MainTabView: View {
             SprintView()
                 .tabItem {
                     Label("Спринти", systemImage: "figure.run")
+                }
+            ProgressDashboardView()
+                .tabItem {
+                    Label("Прогрес", systemImage: "chart.line.uptrend.xyaxis")
                 }
         }
     }
