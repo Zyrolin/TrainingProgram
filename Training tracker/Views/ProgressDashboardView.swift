@@ -49,6 +49,8 @@ struct ProgressDashboardView: View {
     @State private var weightInput: String = ""
     @State private var showWeightSavedBanner = false
     @State private var showWeightError = false
+    @State private var weightBannerTask: Task<Void, Never>?
+    @FocusState private var isWeightFieldFocused: Bool
 
     private let summarySprintDistances: [Double] = [10, 30, 60, 100]
 
@@ -110,9 +112,23 @@ struct ProgressDashboardView: View {
                 athleteProfileSection
             }
             .navigationTitle("Прогрес")
+            .scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Готово") {
+                        isWeightFieldFocused = false
+                    }
+                }
+            }
             .onAppear {
                 if weightInput.isEmpty, let weight = bodyWeightKg {
                     weightInput = String(format: "%.1f", weight)
+                }
+            }
+            .onChange(of: bodyWeightKg) { _, newValue in
+                if !isWeightFieldFocused, let newValue {
+                    weightInput = String(format: "%.1f", newValue)
                 }
             }
             .alert("Помилка", isPresented: $showWeightError) {
@@ -404,6 +420,7 @@ struct ProgressDashboardView: View {
                     .multilineTextAlignment(.trailing)
                     .frame(maxWidth: 110)
                     .textFieldStyle(.roundedBorder)
+                    .focused($isWeightFieldFocused)
             }
 
             HStack {
@@ -438,30 +455,25 @@ struct ProgressDashboardView: View {
     }
 
     private func saveBodyWeight() {
-        let trimmed = weightInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parsedWeight: Double?
-        if trimmed.isEmpty {
-            parsedWeight = nil
-        } else if let value = SprintStopwatch.parseDecimal(trimmed), value > 0 {
-            parsedWeight = value
-        } else {
+        isWeightFieldFocused = false
+        showWeightSavedBanner = false
+        weightBannerTask?.cancel()
+
+        switch AthleteProfile.saveBodyWeight(
+            from: weightInput,
+            existingProfile: currentProfile,
+            in: modelContext
+        ) {
+        case .saved(let savedWeight):
+            weightInput = String(format: "%.1f", savedWeight)
+            showWeightSavedBanner = true
+            weightBannerTask = Task {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled else { return }
+                showWeightSavedBanner = false
+            }
+        case .invalidInput:
             showWeightError = true
-            return
-        }
-
-        if let existing = currentProfile {
-            existing.bodyWeightKg = parsedWeight
-            existing.updatedAt = Date()
-        } else {
-            let profile = AthleteProfile(bodyWeightKg: parsedWeight)
-            modelContext.insert(profile)
-        }
-        try? modelContext.save()
-
-        showWeightSavedBanner = true
-        Task {
-            try? await Task.sleep(for: .seconds(2))
-            showWeightSavedBanner = false
         }
     }
 }

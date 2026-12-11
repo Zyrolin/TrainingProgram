@@ -30,6 +30,8 @@ struct AddJumpRecordView: View {
     @State private var jumpRecordToEdit: JumpRecord?
     @State private var showWeightSheet = false
     @State private var weightInput: String = ""
+    @State private var showWeightSheetError = false
+    @FocusState private var isWeightSheetFieldFocused: Bool
 
     @State private var showError = false
     @State private var errorMessage = ""
@@ -419,6 +421,7 @@ struct AddJumpRecordView: View {
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
                             .frame(maxWidth: 120)
+                            .focused($isWeightSheetFieldFocused)
                     }
 
                     Text("Використовується для оцінки пікової потужності стрибка за формулою Sayers.")
@@ -431,6 +434,7 @@ struct AddJumpRecordView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Скасувати") {
+                        isWeightSheetFieldFocused = false
                         showWeightSheet = false
                     }
                 }
@@ -439,6 +443,11 @@ struct AddJumpRecordView: View {
                         saveBodyWeight()
                     }
                 }
+            }
+            .alert("Помилка", isPresented: $showWeightSheetError) {
+                Button("Зрозуміло", role: .cancel) {}
+            } message: {
+                Text("Введіть коректну вагу в кілограмах.")
             }
         }
     }
@@ -496,27 +505,17 @@ struct AddJumpRecordView: View {
     }
 
     private func saveBodyWeight() {
-        let trimmed = weightInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parsedWeight: Double?
-        if trimmed.isEmpty {
-            parsedWeight = nil
-        } else if let value = SprintStopwatch.parseDecimal(trimmed), value > 0 {
-            parsedWeight = value
-        } else {
-            errorMessage = "Введіть коректну вагу в кілограмах."
-            showError = true
-            return
+        isWeightSheetFieldFocused = false
+        switch AthleteProfile.saveBodyWeight(
+            from: weightInput,
+            existingProfile: currentProfile,
+            in: modelContext
+        ) {
+        case .saved:
+            showWeightSheet = false
+        case .invalidInput:
+            showWeightSheetError = true
         }
-
-        if let existing = currentProfile {
-            existing.bodyWeightKg = parsedWeight
-            existing.updatedAt = Date()
-        } else {
-            let profile = AthleteProfile(bodyWeightKg: parsedWeight)
-            modelContext.insert(profile)
-        }
-        try? modelContext.save()
-        showWeightSheet = false
     }
 
     private func deleteJumpRecord(_ jumpRecord: JumpRecord) {
