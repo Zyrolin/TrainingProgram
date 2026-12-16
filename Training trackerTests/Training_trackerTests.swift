@@ -128,4 +128,38 @@ struct Training_trackerTests {
         #expect(allProfiles.count == 1)
         #expect(allProfiles.first?.bodyWeightKg == 80.0)
     }
+
+    @Test func saveBodyWeightDismissesKeyboardEvenWhenInputIsInvalid() throws {
+        let container = try makeInMemoryContainer()
+        let context = container.mainContext
+
+        var dismissCallCount = 0
+
+        let emptyResult = AthleteProfile.saveBodyWeight(
+            from: "",
+            existingProfile: nil,
+            in: context,
+            onDismissKeyboard: { dismissCallCount += 1 }
+        )
+        #expect(emptyResult == .invalidInput)
+        #expect(dismissCallCount == 1)
+
+        let invalidResult = AthleteProfile.saveBodyWeight(
+            from: "-15",
+            existingProfile: nil,
+            in: context,
+            onDismissKeyboard: { dismissCallCount += 1 }
+        )
+        #expect(invalidResult == .invalidInput)
+        #expect(dismissCallCount == 2)
+
+        let validResult = AthleteProfile.saveBodyWeight(
+            from: "74.5",
+            existingProfile: nil,
+            in: context,
+            onDismissKeyboard: { dismissCallCount += 1 }
+        )
+        #expect(validResult == .saved(74.5))
+        #expect(dismissCallCount == 3)
+    }
 }

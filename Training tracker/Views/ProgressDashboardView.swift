@@ -113,14 +113,6 @@ struct ProgressDashboardView: View {
             }
             .navigationTitle("Прогрес")
             .scrollDismissesKeyboard(.interactively)
-            .toolbar {
-                ToolbarItemGroup(placement: .keyboard) {
-                    Spacer()
-                    Button("Готово") {
-                        isWeightFieldFocused = false
-                    }
-                }
-            }
             .onAppear {
                 if weightInput.isEmpty, let weight = bodyWeightKg {
                     weightInput = String(format: "%.1f", weight)
@@ -473,7 +465,9 @@ struct ProgressDashboardView: View {
                 showWeightSavedBanner = false
             }
         case .invalidInput:
-            showWeightError = true
+            Task { @MainActor in
+                showWeightError = true
+            }
         }
     }
 }

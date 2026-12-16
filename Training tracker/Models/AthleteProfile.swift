@@ -1,5 +1,6 @@
 import Foundation
 import SwiftData
+import UIKit
 
 @Model
 class AthleteProfile {
@@ -42,12 +43,29 @@ extension AthleteProfile {
     }
 
     @MainActor
+    static func dismissKeyboard() {
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil,
+            from: nil,
+            for: nil
+        )
+    }
+
+    @MainActor
     @discardableResult
     static func saveBodyWeight(
         from input: String,
         existingProfile: AthleteProfile?,
-        in modelContext: ModelContext
+        in modelContext: ModelContext,
+        onDismissKeyboard: (() -> Void)? = nil
     ) -> BodyWeightSaveOutcome {
+        if let onDismissKeyboard {
+            onDismissKeyboard()
+        } else {
+            dismissKeyboard()
+        }
+
         guard let parsedWeight = parseBodyWeight(input) else {
             return .invalidInput
         }

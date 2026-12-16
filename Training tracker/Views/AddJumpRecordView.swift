@@ -514,7 +514,9 @@ struct AddJumpRecordView: View {
         case .saved:
             showWeightSheet = false
         case .invalidInput:
-            showWeightSheetError = true
+            Task { @MainActor in
+                showWeightSheetError = true
+            }
         }
     }
 
