@@ -9,7 +9,7 @@
 - **Розгортання:** iOS `17.0+`, тестування на симуляторі та фізичному iPhone (free Apple ID signing + Developer Mode).
 - **Особливості збірки:**
   - `PBXFileSystemSynchronizedRootGroup` — нові файли в `Training tracker/` додаються в таргет автоматично.
-  - `GENERATE_INFOPLIST_FILE = YES` — окремого `Info.plist` немає.
+  - `GENERATE_INFOPLIST_FILE = YES` — окремого `Info.plist` немає (ключі `INFOPLIST_KEY_NS*UsageDescription`, включно з майбутніми ключами для `HealthKit`, додаються в Xcode build settings).
   - `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, `SWIFT_APPROACHABLE_CONCURRENCY = YES`, `SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES`.
   - `BuildIndependentTargetsInParallel = 1` без прямої target-dependency у `Training trackerTests`, тому при зміні API основного модуля перед `BuildProject(buildForTesting: true)` варто виконати `BuildProject(buildForTesting: false)`.
 
@@ -24,7 +24,7 @@
     - `Template.swift` — шаблон тренування (`name`, `execrcises` з `.cascade`).
     - `JumpRecord.swift` — запис стрибка (`id`, `date`, `height`, `type: JumpType`, `flightTime?`, `contactTime?`, `notes?`, обчислення `rsi`, `heightFromFlightTime`, `peakPowerWatts`).
     - `SprintRecord.swift` — запис спринта (`id`, `date`, `distance`, `time`, `splits`, `splitDistances?`, `startType: SprintStartType`, `surface: SprintSurface`, `notes?`, обчислення швидкості `м/с` і `км/год`).
-    - `AthleteProfile.swift` — профіль атлета (`id`, `bodyWeightKg?`, `updatedAt`, збереження ваги з валідацією та приховуванням клавіатури).
+    - `AthleteProfile.swift` — профіль атлета (`id`, `bodyWeightKg?`, `updatedAt`, збереження ваги з валідацією та приховуванням клавіатури; в Етапі 3.5 розширюється опціональними полями `name: String? = nil` та `heightCm: Double? = nil` із синхронізацією з `HealthKit`).
   - `Enums/`:
     - `JumpType.swift` — типи стрибків (`squatJump`, `contermovementJump`, `boxJump`, `dropJump`).
     - `JumpMeasurementMode.swift` — режими вимірювання стрибка (`manual`, `flightTime`, `video`).
@@ -40,7 +40,7 @@
     - `CNSReadinessLevel.swift` — рівні готовності ЦНС (`optimal`, `normal`, `mildFatigue`, `highFatigue`).
     - `BodyWeightSaveOutcome.swift` — результат збереження ваги атлета (`saved(Double)`, `invalidInput`).
 - `Services/`:
-  - `SprintStopwatch.swift` — `@Observable` секундомір на `CFAbsoluteTime`, спліти, форматування часу, `parseDecimal(_:)`.
+  - `SprintStopwatch.swift` — `@Observable` секундомір на `CFAbsoluteTime`, спліти, форматування часу, `parseDecimal(_:)` (база для уніфікації ручного таймера між спринтами та часом польоту в стрибках на Етапі 3.4).
   - `SprintAudioStarter.swift` — `@Observable` аудіо-стартер (`AVSpeechSynthesizer` `uk-UA` + `AVAudioEngine` двочастотний сигнал 1450/2900 Гц).
   - `SprintAnalytics.swift` — розбиття забігу на відрізки (`buildSegments`), пошук пікового сегмента (`peakSegment`), точки профілю швидкості (`velocityProfilePoints`), порівняння двох забігів однієї дистанції (`compare`), парсинг відміток метрів (`parseSplitDistanceMarks`).
   - `SprintSplitSegment.swift` — модель інтервального відрізка забігу (межі у метрах, час відрізка, накопичений час, швидкість `м/с` і `км/год`).
@@ -48,7 +48,7 @@
   - `SprintComparisonResult.swift` — результат порівняння поточного забігу з еталоном/PR.
   - `SprintDraftSplit.swift` — чернетка спліту (час + опціональна відмітка дистанції) для UI створення/редагування.
   - `SprintVelocityChartPoint.swift` — точка кривої швидкості для `Swift Charts`.
-  - `JumpVideoAnalyzer.swift` — `@Observable` відеоаналізатор (`PhotosPickerItem` -> тимчасовий файл -> `AVAssetImageGenerator` з нульовим допуском часу).
+  - `JumpVideoAnalyzer.swift` — `@Observable` відеоаналізатор (`PhotosPickerItem` -> тимчасовий файл -> `AVAssetImageGenerator` з нульовим допуском часу; на Етапі 3.4 узагальнюється для покадрового заміру як стрибків, так і спринтів).
   - `JumpAnalytics.swift` — розрахунок PR по типах стрибків, готовності ЦНС (`cnsReadiness`) та індексу пружності `EUR = CMJ / SJ` (`eccentricUtilizationRatio`).
   - `CNSReadinessSummary.swift` — підсумок оцінки готовності ЦНС за `CMJ`.
   - `EURSummary.swift` — підсумок розрахунку *Eccentric Utilization Ratio* (`CMJ / SJ`).
@@ -76,7 +76,9 @@
 - `Training trackerTests/`:
   - `Training_trackerTests.swift`, `WorkoutTests.swift`, `JumpTests.swift`, `SprintTests.swift`.
 
-## 3. Відомі нюанси схеми та технічні деталі
+## 3. Відомі нюанси схеми, UI та технічні деталі
 - **Історичні назви в SwiftData:** `JumpType.contermovementJump` та `Template.execrcises` містять одруківки, але їх не можна змінювати без `SchemaMigrationPlan`, щоб не зламати існуючі бази даних.
+- **Майбутнє розширення `AthleteProfile` + `HealthKit`:** при додаванні імені (`name: String? = nil`) та зросту (`heightCm: Double? = nil`) у `AthleteProfile` обов'язково оголошувати їх `Optional` зі значенням `= nil` на рівні властивості для легкої міграції SwiftData. Зріст і вага за замовчуванням синхронізуватимуться з Apple Health (`HKQuantityTypeIdentifier.height`, `.bodyMass`), але мають зберігати можливість ручного введення на випадок відсутності дозволу HealthKit (зокрема й на free Apple ID provisioning, де слід перевірити доступність capability `HealthKit`).
+- **Кнопки та `Stepper` усередині `List`/`Form`:** у SwiftUI декілька кнопок або тісно згрупованих `Stepper`-ів в одній комірці `List` (як у `DraftExerciseEditorRow` / `AddWorkoutView`) можуть накладатися візуально або конфліктувати за область натискання — інтерактивні кнопки в межах одного рядка потребують явного `.buttonStyle(.borderless)` / `.buttonStyle(.bordered)` та достатніх вертикальних відступів або розділення на окремі рядки.
 - **Неупорядкованість `@Relationship` у SwiftData:** масиви відношень на кшталт `Template.execrcises` та `WorkoutRecord.exercises` зберігаються в Core Data як невпорядковані множини, тому в тестах і логіці не варто покладатися на фіксований індекс після збереження без фільтрації/сортування. Атрибути-масиви (`SprintRecord.splits`, `SprintRecord.splitDistances`) серіалізуються зі збереженням порядку.
 - **Тимчасові відеофайли:** `JumpVideoAnalyzer` копіює відео з `PhotosPickerItem` у `temporaryDirectory` і прибирає його при завантаженні нового відео або `resetAll()`.
