@@ -1,0 +1,12 @@
+# macOS
+.DS_Store
+
+# Xcode user-specific data & build artifacts
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+DerivedData/
+build/
+
+# Local AI agent skills
+skills/
