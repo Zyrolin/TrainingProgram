@@ -4,13 +4,9 @@ import Observation
 @MainActor
 @Observable
 final class SprintStopwatch {
-    enum State: Equatable {
-        case idle
-        case running
-        case finished
-    }
+    typealias State = SprintStopwatchState
 
-    private(set) var state: State = .idle
+    private(set) var state: SprintStopwatchState = .idle
     private(set) var startTimestamp: CFAbsoluteTime?
     private(set) var finalElapsed: TimeInterval = 0
     private(set) var splits: [Double] = []

@@ -7,27 +7,9 @@ import UIKit
 @MainActor
 @Observable
 final class SprintAudioStarter: NSObject, AVSpeechSynthesizerDelegate {
-    enum Phase: Equatable {
-        case idle
-        case onYourMarks
-        case set
-        case waitingForSignal
+    typealias Phase = SprintAudioPhase
 
-        var statusText: String {
-            switch self {
-            case .idle:
-                ""
-            case .onYourMarks:
-                "На старт..."
-            case .set:
-                "Увага..."
-            case .waitingForSignal:
-                "Очікуйте сигнал..."
-            }
-        }
-    }
-
-    private(set) var phase: Phase = .idle
+    private(set) var phase: SprintAudioPhase = .idle
 
     var isRunning: Bool {
         phase != .idle

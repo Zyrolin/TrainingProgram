@@ -24,10 +24,6 @@ class AthleteProfile {
         self.totalWeight = totalWeight
     }
 }
-enum BodyWeightSaveOutcome: Equatable {
-    case saved(Double)
-    case invalidInput
-}
 
 extension AthleteProfile {
     @MainActor

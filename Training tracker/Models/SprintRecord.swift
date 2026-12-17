@@ -1,23 +1,6 @@
 import Foundation
 import SwiftData
 
-enum SprintStartType: String, CaseIterable, Identifiable, Codable {
-    case standing = "З місця стоячи"
-    case blocks = "З низького старту"
-    case flying = "З ходу"
-
-    var id: String { rawValue }
-}
-
-enum SprintSurface: String, CaseIterable, Identifiable, Codable {
-    case track = "Бігова доріжка"
-    case indoor = "Зал"
-    case turf = "Газон"
-    case asphalt = "Асфальт"
-
-    var id: String { rawValue }
-}
-
 @Model
 class SprintRecord {
     var id: UUID

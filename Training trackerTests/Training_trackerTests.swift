@@ -162,4 +162,27 @@ struct Training_trackerTests {
         #expect(validResult == .saved(74.5))
         #expect(dismissCallCount == 3)
     }
+
+    @Test func extractedModelEnumsPreserveRawValuesAndBehavior() {
+        #expect(JumpType.contermovementJump.rawValue == "Стрибок з контр-рухом")
+        #expect(JumpType.contermovementJump.shortName == "CMJ")
+        #expect(JumpMeasurementMode.allCases.count == 3)
+
+        #expect(SprintStartType.standing.rawValue == "З місця стоячи")
+        #expect(SprintSurface.track.rawValue == "Бігова доріжка")
+
+        let stopwatchState: SprintStopwatchState = .running
+        #expect(stopwatchState == SprintStopwatch.State.running)
+
+        let audioPhase: SprintAudioPhase = .onYourMarks
+        #expect(audioPhase == SprintAudioStarter.Phase.onYourMarks)
+        #expect(audioPhase.statusText == "На старт...")
+
+        #expect(SprintChartMetric.allCases.count == 2)
+        #expect(ProgressPeriod.allTime.startDate == nil)
+        #expect(ProgressPeriod.week.startDate != nil)
+
+        #expect(CNSReadinessLevel.optimal.title == "Висока готовність")
+        #expect(BodyWeightSaveOutcome.saved(75) != .invalidInput)
+    }
 }

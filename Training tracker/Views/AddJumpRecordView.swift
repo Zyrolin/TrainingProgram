@@ -2,14 +2,6 @@ import Foundation
 import SwiftData
 import SwiftUI
 
-enum JumpMeasurementMode: String, CaseIterable, Identifiable {
-    case manual = "Ручний"
-    case flightTime = "Час польоту"
-    case video = "Відео"
-
-    var id: String { rawValue }
-}
-
 struct AddJumpRecordView: View {
     @Environment(\.modelContext) private var modelContext
 
