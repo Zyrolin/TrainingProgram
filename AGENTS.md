@@ -16,11 +16,11 @@
 - **Структура папок (`Training tracker/`):** дотримуватися принципу «один тип — один файл» і розкладати файли строго за призначенням:
   - `App/` — точка входу (`Training_trackerApp.swift`) та `Assets.xcassets`.
   - `Models/Entities/` — `@Model`-класи SwiftData (`WorkoutRecord`, `Exercise`, `Template`, `JumpRecord`, `SprintRecord`, `AthleteProfile`).
-  - `Models/Enums/` — усі `enum` проєкту (`JumpType`, `JumpMeasurementMode`, `SprintStartType`, `SprintSurface`, `SprintStopwatchState`, `SprintAudioPhase`, `SprintChartMetric`, `ProgressPeriod`, `CNSReadinessLevel`, `BodyWeightSaveOutcome`).
-  - `Services/` — сервіси, бізнес-логіка та `@Observable`-класи (`SprintStopwatch`, `SprintAudioStarter`, `JumpVideoAnalyzer`, `JumpAnalytics`).
+  - `Models/Enums/` — усі `enum` проєкту (`JumpType`, `JumpMeasurementMode`, `SprintStartType`, `SprintSurface`, `SprintStopwatchState`, `SprintAudioPhase`, `SprintChartMetric`, `WorkoutChartMetric`, `ProgressPeriod`, `CNSReadinessLevel`, `BodyWeightSaveOutcome`).
+  - `Services/` — сервіси, бізнес-логіка, моделі чернеток/аналітики та `@Observable`-класи (`SprintStopwatch`, `SprintAudioStarter`, `JumpVideoAnalyzer`, `JumpAnalytics`, `WorkoutAnalytics`, `WorkoutDraftExercise`, `ExerciseProgressPoint`).
   - `Views/Add/` — екрани створення/додавання записів (`AddWorkoutView`, `AddTemplateView`, `AddJumpRecordView`, `ManualSprintView`).
-  - `Views/Edit/` — екрани редагування та деталей записів (`EditJumpRecordView`, `SprintDetailView`).
-  - `Views/Components/` — перевикористовувані UI-підсекції та компоненти (`JumpVideoMeasurementSection`).
+  - `Views/Edit/` — екрани редагування та деталей записів (`EditWorkoutView`, `EditTemplateView`, `EditJumpRecordView`, `SprintDetailView`).
+  - `Views/Components/` — перевикористовувані UI-підсекції та компоненти (`JumpVideoMeasurementSection`, `DraftExerciseEditorRow`).
   - `Views/Screens/` — кореневий `TabView` та основні вкладки (`MainTabView`, `SprintView`, `ProgressDashboardView`).
 
 ## 2. Критичні правила SwiftData
@@ -47,7 +47,7 @@
 
 ## 5. Перевірка та Git
 
-- **Тести після змін:** після кожної фічі чи виправлення оновлювати/додавати тести в `Training trackerTests/` і запускати `RunAllTests` (схема `Training trackerTests`), якщо користувач явно не попросив без тестів.
+- **Тести після змін:** після кожної фічі чи виправлення оновлювати/додавати тести в `Training trackerTests/` і запускати `RunAllTests` (схема `Training tracker`), якщо користувач явно не попросив без тестів.
 - **Збірка:** після змін збирати проєкт з результатом **0 errors, 0 warnings**.
 - **Перевірка на симуляторі:** після змін у моделях SwiftData або навігації запускати на симуляторі й перевіряти консоль на відсутність помилок міграції та ієрархії UIKit.
 - **Безпечні коміти:** перевіряти `git status` і комітити лише файли поточної задачі (`git commit --only -m "..." -- <paths>`).

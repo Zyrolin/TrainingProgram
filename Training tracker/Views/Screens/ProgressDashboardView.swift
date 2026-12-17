@@ -11,6 +11,8 @@ struct ProgressDashboardView: View {
     @Query private var profiles: [AthleteProfile]
 
     @State private var selectedPeriod: ProgressPeriod = .month
+    @State private var selectedWorkoutMetric: WorkoutChartMetric = .volume
+    @State private var selectedExerciseName: String = ""
     @State private var selectedJumpType: JumpType = .contermovementJump
     @State private var selectedSprintDistance: Double = 30
     @State private var selectedSprintMetric: SprintChartMetric = .time
@@ -68,11 +70,35 @@ struct ProgressDashboardView: View {
         return workouts.filter { $0.date >= startDate }.count
     }
 
+    private var chronologicalFilteredWorkouts: [WorkoutRecord] {
+        WorkoutAnalytics.chronologicalWorkouts(workouts, startDate: selectedPeriod.startDate)
+    }
+
+    private var availableExerciseNames: [String] {
+        WorkoutAnalytics.uniqueExerciseNames(from: workouts)
+    }
+
+    private var activeSelectedExerciseName: String {
+        if availableExerciseNames.contains(selectedExerciseName) {
+            return selectedExerciseName
+        }
+        return availableExerciseNames.first ?? ""
+    }
+
+    private var filteredExerciseProgress: [ExerciseProgressPoint] {
+        WorkoutAnalytics.exerciseProgress(
+            for: activeSelectedExerciseName,
+            in: workouts,
+            startDate: selectedPeriod.startDate
+        )
+    }
+
     var body: some View {
         NavigationStack {
             List {
                 periodSection
                 personalRecordsSection
+                workoutProgressChartSection
                 jumpProgressChartSection
                 sprintProgressChartSection
                 if let readiness = cnsReadiness {
@@ -86,6 +112,10 @@ struct ProgressDashboardView: View {
                 if weightInput.isEmpty, let weight = bodyWeightKg {
                     weightInput = String(format: "%.1f", weight)
                 }
+                syncSelectedExerciseIfNeeded()
+            }
+            .onChange(of: availableExerciseNames) { _, _ in
+                syncSelectedExerciseIfNeeded()
             }
             .onChange(of: bodyWeightKg) { _, newValue in
                 if !isWeightFieldFocused, let newValue {
@@ -220,6 +250,144 @@ struct ProgressDashboardView: View {
                 }
             }
             .padding(.vertical, 4)
+        }
+    }
+
+    private var workoutProgressChartSection: some View {
+        Section("Динаміка силових тренувань") {
+            Picker("Метрика", selection: $selectedWorkoutMetric) {
+                ForEach(WorkoutChartMetric.allCases) { metric in
+                    Text(metric.rawValue).tag(metric)
+                }
+            }
+            .pickerStyle(.segmented)
+
+            if selectedWorkoutMetric == .volume {
+                if chronologicalFilteredWorkouts.isEmpty {
+                    ContentUnavailableView(
+                        "Немає даних для графіка",
+                        systemImage: "dumbbell",
+                        description: Text("За обраний період немає силових тренувань.")
+                    )
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                } else {
+                    Chart(chronologicalFilteredWorkouts) { record in
+                        AreaMark(
+                            x: .value("Дата", record.date),
+                            y: .value("Об'єм (кг)", record.totalWeight)
+                        )
+                        .foregroundStyle(Color.green.opacity(0.14))
+
+                        LineMark(
+                            x: .value("Дата", record.date),
+                            y: .value("Об'єм (кг)", record.totalWeight)
+                        )
+                        .foregroundStyle(.green)
+                        .interpolationMethod(.catmullRom)
+
+                        PointMark(
+                            x: .value("Дата", record.date),
+                            y: .value("Об'єм (кг)", record.totalWeight)
+                        )
+                        .foregroundStyle(.green)
+                    }
+                    .chartYAxisLabel("кг")
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .frame(height: 200)
+                    .padding(.vertical, 6)
+
+                    let totalPeriodVolume = chronologicalFilteredWorkouts.reduce(0.0) { $0 + $1.totalWeight }
+                    HStack {
+                        Text("Сумарний об'єм за період:")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text("\(Int(totalPeriodVolume.rounded())) кг")
+                            .font(.caption.bold().monospacedDigit())
+                    }
+
+                    if let maxWorkout = chronologicalFilteredWorkouts.max(by: { $0.totalWeight < $1.totalWeight }) {
+                        HStack {
+                            Text("Максимум за тренування:")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text("\(Int(maxWorkout.totalWeight.rounded())) кг")
+                                .font(.caption.bold().monospacedDigit())
+                        }
+                    }
+                }
+            } else {
+                if availableExerciseNames.isEmpty {
+                    ContentUnavailableView(
+                        "Немає записаних вправ",
+                        systemImage: "dumbbell",
+                        description: Text("Додайте силове тренування з вправами, щоб бачити прогрес робочої ваги.")
+                    )
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                } else {
+                    Picker("Вправа", selection: $selectedExerciseName) {
+                        ForEach(availableExerciseNames, id: \.self) { name in
+                            Text(name).tag(name)
+                        }
+                    }
+                    .pickerStyle(.menu)
+
+                    if filteredExerciseProgress.isEmpty {
+                        ContentUnavailableView(
+                            "Немає даних для графіка",
+                            systemImage: "chart.xyaxis.line",
+                            description: Text("За обраний період немає записів для вправи «\(activeSelectedExerciseName)».")
+                        )
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                    } else {
+                        Chart(filteredExerciseProgress) { point in
+                            AreaMark(
+                                x: .value("Дата", point.date),
+                                y: .value("Вага (кг)", point.maxWeight)
+                            )
+                            .foregroundStyle(Color.green.opacity(0.14))
+
+                            LineMark(
+                                x: .value("Дата", point.date),
+                                y: .value("Вага (кг)", point.maxWeight)
+                            )
+                            .foregroundStyle(.green)
+                            .interpolationMethod(.catmullRom)
+
+                            PointMark(
+                                x: .value("Дата", point.date),
+                                y: .value("Вага (кг)", point.maxWeight)
+                            )
+                            .foregroundStyle(.green)
+                        }
+                        .chartYAxisLabel("кг")
+                        .chartYScale(domain: .automatic(includesZero: false))
+                        .frame(height: 200)
+                        .padding(.vertical, 6)
+
+                        if let maxPoint = filteredExerciseProgress.max(by: { $0.maxWeight < $1.maxWeight }) {
+                            HStack {
+                                Text("Максимальна вага за період:")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text(String(format: "%.1f кг", maxPoint.maxWeight))
+                                    .font(.caption.bold().monospacedDigit())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func syncSelectedExerciseIfNeeded() {
+        if !availableExerciseNames.contains(selectedExerciseName) {
+            selectedExerciseName = availableExerciseNames.first ?? ""
         }
     }
 

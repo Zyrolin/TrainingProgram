@@ -18,7 +18,7 @@
   - `Assets.xcassets/` — іконка додатку та `AccentColor`.
 - `Models/`:
   - `Entities/`:
-    - `WorkoutRecord.swift` — силове тренування (`id`, `date`, `name`, `totalWeight`, `exercises` з `.cascade`).
+    - `WorkoutRecord.swift` — силове тренування (`id`, `date`, `name`, `totalWeight`, `exercises` з `.cascade`, `calculateTotalWeight(for:)`, `recalculateTotalWeight()`).
     - `Exercise.swift` — вправа (`id`, `exerciseName`, `weight`, `sets`, `reps`).
     - `Template.swift` — шаблон тренування (`name`, `execrcises` з `.cascade`).
     - `JumpRecord.swift` — запис стрибка (`id`, `date`, `height`, `type: JumpType`, `flightTime?`, `contactTime?`, `notes?`, обчислення `rsi`, `heightFromFlightTime`, `peakPowerWatts`).
@@ -32,6 +32,7 @@
     - `SprintStopwatchState.swift` — стан секундоміра (`idle`, `running`, `finished`).
     - `SprintAudioPhase.swift` — фази голосового аудіо-старту (`idle`, `onYourMarks`, `set`, `waitingForSignal`).
     - `SprintChartMetric.swift` — метрики графіка спринтів (`time`, `speed`).
+    - `WorkoutChartMetric.swift` — метрики графіка силових тренувань (`volume`, `exerciseWeight`).
     - `ProgressPeriod.swift` — періоди фільтрації аналітики (`week`, `month`, `threeMonths`, `allTime`).
     - `CNSReadinessLevel.swift` — рівні готовності ЦНС (`optimal`, `normal`, `mildFatigue`, `highFatigue`).
     - `BodyWeightSaveOutcome.swift` — результат збереження ваги атлета (`saved(Double)`, `invalidInput`).
@@ -40,25 +41,31 @@
   - `SprintAudioStarter.swift` — `@Observable` аудіо-стартер (`AVSpeechSynthesizer` `uk-UA` + `AVAudioEngine` двочастотний сигнал 1450/2900 Гц).
   - `JumpVideoAnalyzer.swift` — `@Observable` відеоаналізатор (`PhotosPickerItem` -> тимчасовий файл -> `AVAssetImageGenerator` з нульовим допуском часу).
   - `JumpAnalytics.swift` — розрахунок PR по типах стрибків та рівня готовності ЦНС (`CNSReadinessSummary`).
+  - `WorkoutDraftExercise.swift` — чернетка вправи з парсингом ваги, розрахунком об'єму та створенням нових екземплярів `Exercise`.
+  - `ExerciseProgressPoint.swift` — точка прогресу робочої ваги та об'єму конкретної вправи за датою тренування.
+  - `WorkoutAnalytics.swift` — створення й оновлення `WorkoutRecord` та `Template` (з очищенням старих `Exercise`), нормалізація назв вправ та розрахунок хронологічної динаміки силових тренувань.
 - `Views/`:
   - `Add/`:
-    - `AddWorkoutView.swift` — додавання силових тренувань і список історії.
+    - `AddWorkoutView.swift` — конструктор силових тренувань (шаблони + довільний список вправ із чіпами-підказками, показ тоннажу, історія тренувань).
     - `AddTemplateView.swift` — створення шаблону тренування.
     - `AddJumpRecordView.swift` — додавання стрибків (3 режими, PR, ЦНС, історія).
     - `ManualSprintView.swift` — ручне додавання результату спринта.
   - `Edit/`:
+    - `EditWorkoutView.swift` — редагування збереженого силового тренування (назва, дата, вправи, видалення).
+    - `EditTemplateView.swift` — редагування збереженого шаблону тренування.
     - `EditJumpRecordView.swift` — редагування запису стрибка.
     - `SprintDetailView.swift` — перегляд деталей та редагування запису спринта.
   - `Components/`:
+    - `DraftExerciseEditorRow.swift` — рядок inline-редагування вправи в чернетці тренування/шаблону.
     - `JumpVideoMeasurementSection.swift` — підсекція покадрового відеоаналізу стрибка.
   - `Screens/`:
     - `MainTabView.swift` — кореневий `TabView` (4 вкладки).
     - `SprintView.swift` — головний екран спринтів (секундомір, аудіо-старт, історія, фільтри).
-    - `ProgressDashboardView.swift` — аналітика, графіки `Swift Charts`, PR, вага атлета.
+    - `ProgressDashboardView.swift` — аналітика, графіки `Swift Charts` (силовий об'єм і вага за вправою, стрибки, спринти), PR, вага атлета.
 - `Training trackerTests/`:
-  - `Training_trackerTests.swift`, `JumpTests.swift`, `SprintTests.swift`.
+  - `Training_trackerTests.swift`, `WorkoutTests.swift`, `JumpTests.swift`, `SprintTests.swift`.
 
 ## 3. Відомі нюанси схеми та технічні деталі
 - **Історичні назви в SwiftData:** `JumpType.contermovementJump` та `Template.execrcises` містять одруківки, але їх не можна змінювати без `SchemaMigrationPlan`, щоб не зламати існуючі бази даних.
-- **Швидке тренування в `AddWorkoutView`:** без шаблону зараз дозволяє додати одну вправу з фіксованою назвою `"Присідання"`.
+- **Неупорядкованість `@Relationship` у SwiftData:** масиви відношень на кшталт `Template.execrcises` та `WorkoutRecord.exercises` зберігаються в Core Data як невпорядковані множини, тому в тестах і логіці не варто покладатися на фіксований індекс після збереження без фільтрації/сортування.
 - **Тимчасові відеофайли:** `JumpVideoAnalyzer` копіює відео з `PhotosPickerItem` у `temporaryDirectory` і прибирає його при завантаженні нового відео або `resetAll()`.

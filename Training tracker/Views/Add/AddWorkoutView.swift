@@ -1,3 +1,4 @@
+import Foundation
 import SwiftData
 import SwiftUI
 
@@ -9,168 +10,348 @@ struct AddWorkoutView: View {
 
     @State private var selectedTemplate: Template?
     @State private var showAddTemplate = false
+    @State private var templateToEdit: Template?
+    @State private var workoutToEdit: WorkoutRecord?
+
     @State private var customWorkoutName: String = ""
+    @State private var draftExercises: [WorkoutDraftExercise] = []
+
+    @State private var exerciseNameInput: String = ""
     @State private var weightInput: String = ""
-    @State private var repsInput: String = ""
-    @State private var setsInput: Int = 1
+    @State private var setsInput: Int = 3
+    @State private var repsInput: Int = 8
+
+    @State private var showError = false
+    @State private var errorMessage = ""
+
+    private var suggestedExerciseNames: [String] {
+        WorkoutAnalytics.uniqueExerciseNames(from: workouts, templates: templates)
+    }
+
+    private var draftTotalVolume: Double {
+        WorkoutDraftExercise.totalVolume(for: draftExercises)
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                Section("Шаблони тренувань") {
-                    Picker("Шаблон", selection: $selectedTemplate) {
-                        Text("Не використовувати").tag(nil as Template?)
-                        ForEach(templates) { template in
-                            Text(template.name).tag(template as Template?)
-                        }
-                    }
-
-                    if let selectedTemplate {
-                        if selectedTemplate.execrcises.isEmpty {
-                            Text("Шаблон без вправ")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(selectedTemplate.execrcises) { exercise in
-                                HStack {
-                                    Text(exercise.exerciseName)
-                                        .font(.subheadline)
-                                    Spacer()
-                                    Text("\(exercise.weight, specifier: "%.1f") кг • \(exercise.sets)×\(exercise.reps)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-
-                        Button(role: .destructive) {
-                            deleteTemplate(selectedTemplate)
-                        } label: {
-                            Label("Видалити обраний шаблон", systemImage: "trash")
-                                .font(.subheadline)
-                        }
-                    }
-
-                    Button {
-                        showAddTemplate = true
-                    } label: {
-                        Label("Додати шаблон", systemImage: "plus.circle")
-                    }
-                }
-
-                Section("Швидке тренування") {
-                    if selectedTemplate == nil {
-                        TextField("Назва тренування (необов'язково)", text: $customWorkoutName)
-
-                        HStack {
-                            TextField("Вага (кг)", text: $weightInput)
-                                .keyboardType(.decimalPad)
-                                .textFieldStyle(.roundedBorder)
-
-                            TextField("Повторення", text: $repsInput)
-                                .keyboardType(.numberPad)
-                                .textFieldStyle(.roundedBorder)
-                        }
-
-                        Stepper("Підходів: \(setsInput)", value: $setsInput, in: 1...20)
-                    }
-
-                    Button {
-                        saveWorkout()
-                    } label: {
-                        Label("Розпочати тренування", systemImage: "play.fill")
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-
-                Section("Історія тренувань") {
-                    if workouts.isEmpty {
-                        ContentUnavailableView(
-                            "Немає записаних тренувань",
-                            systemImage: "dumbbell",
-                            description: Text("Оберіть шаблон або додайте швидке тренування вище.")
-                        )
-                        .frame(maxWidth: .infinity)
-                    } else {
-                        ForEach(workouts) { workout in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    Text(workout.name)
-                                        .font(.headline)
-                                    Spacer()
-                                    Text(workout.date, format: .dateTime.day().month().year())
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-
-                                ForEach(workout.exercises) { exercise in
-                                    HStack {
-                                        Text(exercise.exerciseName)
-                                            .font(.subheadline)
-                                        Spacer()
-                                        Text("\(exercise.weight, specifier: "%.1f") кг | \(exercise.sets)×\(exercise.reps)")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
-                        .onDelete(perform: deleteWorkouts)
-                    }
-                }
+                templatesSection
+                workoutBuilderSection
+                draftExercisesSection
+                historySection
             }
             .navigationTitle("Тренування")
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: selectedTemplate) { _, newTemplate in
+                applySelectedTemplate(newTemplate)
+            }
             .sheet(isPresented: $showAddTemplate) {
                 AddTemplateView { newTemplate in
                     selectedTemplate = newTemplate
                 }
             }
+            .sheet(item: $templateToEdit, onDismiss: {
+                if let selectedTemplate {
+                    applySelectedTemplate(selectedTemplate)
+                }
+            }) { template in
+                EditTemplateView(template: template) {
+                    if selectedTemplate?.persistentModelID == template.persistentModelID {
+                        selectedTemplate = nil
+                    }
+                }
+            }
+            .sheet(item: $workoutToEdit) { workout in
+                EditWorkoutView(workout: workout)
+            }
+            .alert("Помилка", isPresented: $showError) {
+                Button("Зрозуміло", role: .cancel) {}
+            } message: {
+                Text(errorMessage)
+            }
         }
     }
 
-    private func saveWorkout() {
-        let workoutName: String
-        let workoutExercises: [Exercise]
+    // MARK: - Секції
 
-        if let template = selectedTemplate {
-            workoutName = template.name
-            workoutExercises = template.execrcises.map {
-                Exercise(
-                    exerciseName: $0.exerciseName,
-                    weight: $0.weight,
-                    sets: $0.sets,
-                    reps: $0.reps
-                )
+    private var templatesSection: some View {
+        Section("Шаблони тренувань") {
+            Picker("Шаблон", selection: $selectedTemplate) {
+                Text("Не використовувати").tag(nil as Template?)
+                ForEach(templates) { template in
+                    Text(template.name).tag(template as Template?)
+                }
             }
-        } else {
-            let trimmed = customWorkoutName.trimmingCharacters(in: .whitespacesAndNewlines)
-            workoutName = trimmed.isEmpty ? "Тренування без шаблону" : trimmed
-            let weight = SprintStopwatch.parseDecimal(weightInput) ?? 0.0
-            let reps = Int(repsInput.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
-            if weight > 0 || reps > 0 {
-                workoutExercises = [
-                    Exercise(exerciseName: "Присідання", weight: weight, sets: setsInput, reps: reps)
-                ]
+
+            if let selectedTemplate {
+                Button {
+                    templateToEdit = selectedTemplate
+                } label: {
+                    Label("Редагувати обраний шаблон", systemImage: "slider.horizontal.3")
+                        .font(.subheadline)
+                }
+
+                Button(role: .destructive) {
+                    deleteTemplate(selectedTemplate)
+                } label: {
+                    Label("Видалити обраний шаблон", systemImage: "trash")
+                        .font(.subheadline)
+                }
+            }
+
+            Button {
+                showAddTemplate = true
+            } label: {
+                Label("Додати шаблон", systemImage: "plus.circle")
+            }
+        }
+    }
+
+    private var workoutBuilderSection: some View {
+        Section("Нове тренування") {
+            TextField("Назва тренування (необов'язково)", text: $customWorkoutName)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Додати вправу")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                TextField("Назва вправи (напр. Жим лежачи)", text: $exerciseNameInput)
+
+                if !suggestedExerciseNames.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(suggestedExerciseNames, id: \.self) { suggestion in
+                                Button {
+                                    exerciseNameInput = suggestion
+                                } label: {
+                                    Text(suggestion)
+                                        .font(.caption.weight(.medium))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 5)
+                                        .background(Color(.secondarySystemFill), in: Capsule())
+                                        .foregroundStyle(.primary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+
+            HStack {
+                Text("Вага (кг)")
+                Spacer()
+                TextField("0", text: $weightInput)
+                    .keyboardType(.decimalPad)
+                    .multilineTextAlignment(.trailing)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 95)
+            }
+
+            Stepper("Підходів: \(setsInput)", value: $setsInput, in: 1...30)
+            Stepper("Повторень: \(repsInput)", value: $repsInput, in: 1...200)
+
+            Button {
+                addDraftExercise()
+            } label: {
+                Label("Додати вправу до тренування", systemImage: "plus.circle.fill")
+            }
+            .disabled(exerciseNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    private var draftExercisesSection: some View {
+        Section {
+            if draftExercises.isEmpty {
+                Text("Список вправ порожній. Додайте вправу вище або оберіть шаблон.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             } else {
-                workoutExercises = []
+                ForEach($draftExercises) { $draft in
+                    DraftExerciseEditorRow(draft: $draft)
+                }
+                .onDelete { offsets in
+                    draftExercises.remove(atOffsets: offsets)
+                }
+
+                HStack {
+                    Text("Загальний об'єм:")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(Int(draftTotalVolume.rounded())) кг")
+                        .font(.subheadline.bold().monospacedDigit())
+                        .foregroundStyle(.blue)
+                }
+            }
+
+            Button {
+                saveWorkout()
+            } label: {
+                Label("Зберегти тренування", systemImage: "checkmark.circle.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+        } header: {
+            Text("Вправи поточного тренування (\(draftExercises.count))")
+        }
+    }
+
+    private var historySection: some View {
+        Section("Історія тренувань") {
+            if workouts.isEmpty {
+                ContentUnavailableView(
+                    "Немає записаних тренувань",
+                    systemImage: "dumbbell",
+                    description: Text("Додайте вправи або оберіть шаблон вище, щоб зберегти перше тренування.")
+                )
+                .frame(maxWidth: .infinity)
+            } else {
+                ForEach(workouts) { workout in
+                    Button {
+                        workoutToEdit = workout
+                    } label: {
+                        workoutRow(workout)
+                    }
+                    .buttonStyle(.plain)
+                }
+                .onDelete(perform: deleteWorkouts)
+            }
+        }
+    }
+
+    private func workoutRow(_ workout: WorkoutRecord) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(workout.name)
+                    .font(.headline)
+
+                Spacer()
+
+                if workout.totalWeight > 0 {
+                    Text("\(Int(workout.totalWeight.rounded())) кг")
+                        .font(.caption.bold().monospacedDigit())
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.green.opacity(0.15), in: Capsule())
+                        .foregroundStyle(.green)
+                }
+
+                Text(workout.date, format: .dateTime.day().month().year())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if workout.exercises.isEmpty {
+                Text("Без вправ")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(workout.exercises) { exercise in
+                    HStack {
+                        Text(exercise.exerciseName)
+                            .font(.subheadline)
+                        Spacer()
+                        Text("\(exercise.weight, specifier: "%.1f") кг | \(exercise.sets)×\(exercise.reps)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 3)
+        .contentShape(Rectangle())
+    }
+
+    // MARK: - Логіка
+
+    private func applySelectedTemplate(_ template: Template?) {
+        if let template {
+            customWorkoutName = template.name
+            draftExercises = WorkoutDraftExercise.from(template: template)
+        } else {
+            customWorkoutName = ""
+            draftExercises = []
+        }
+    }
+
+    @discardableResult
+    private func addDraftExercise() -> Bool {
+        AthleteProfile.dismissKeyboard()
+
+        let cleanName = exerciseNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanName.isEmpty else {
+            presentError("Введіть назву вправи.")
+            return false
+        }
+
+        let candidate = WorkoutDraftExercise(
+            name: cleanName,
+            weightInput: weightInput,
+            sets: setsInput,
+            reps: repsInput
+        )
+        guard candidate.parsedWeight != nil else {
+            presentError("Введіть коректну вагу в кілограмах.")
+            return false
+        }
+
+        draftExercises.append(candidate)
+        exerciseNameInput = ""
+        weightInput = ""
+        return true
+    }
+
+    private func saveWorkout() {
+        AthleteProfile.dismissKeyboard()
+
+        let hasPendingName = !exerciseNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasPendingWeight = !weightInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+
+        if hasPendingName || hasPendingWeight {
+            guard addDraftExercise() else { return }
+        }
+
+        guard !draftExercises.isEmpty else {
+            presentError("Додайте хоча б одну вправу або оберіть шаблон із вправами.")
+            return
+        }
+
+        for draft in draftExercises {
+            if draft.trimmedName.isEmpty {
+                presentError("Назва вправи не може бути порожньою.")
+                return
+            }
+            if draft.parsedWeight == nil {
+                presentError("Перевірте коректність ваги у вправі «\(draft.trimmedName)».")
+                return
             }
         }
 
-        let session = WorkoutRecord(
-            id: UUID(),
-            exercises: workoutExercises,
-            name: workoutName
-        )
+        let fallbackName = selectedTemplate?.name ?? "Тренування без шаблону"
+        guard WorkoutAnalytics.createWorkout(
+            name: customWorkoutName,
+            drafts: draftExercises,
+            defaultName: fallbackName,
+            in: modelContext
+        ) != nil else {
+            presentError("Не вдалося зберегти тренування.")
+            return
+        }
 
-        modelContext.insert(session)
-        try? modelContext.save()
-
-        customWorkoutName = ""
+        exerciseNameInput = ""
         weightInput = ""
-        repsInput = ""
-        setsInput = 1
+        setsInput = 3
+        repsInput = 8
+
+        if let selectedTemplate {
+            applySelectedTemplate(selectedTemplate)
+        } else {
+            customWorkoutName = ""
+            draftExercises = []
+        }
     }
 
     private func deleteWorkouts(offsets: IndexSet) {
@@ -189,6 +370,13 @@ struct AddWorkoutView: View {
             }
             modelContext.delete(template)
             try? modelContext.save()
+        }
+    }
+
+    private func presentError(_ message: String) {
+        errorMessage = message
+        Task { @MainActor in
+            showError = true
         }
     }
 }

@@ -21,9 +21,16 @@ class WorkoutRecord {
         self.date = date
         self.exercises = exercises
         self.name = name
-        self.totalWeight = totalWeight ?? exercises.reduce(0.0) {
-            $0 + $1.weight * Double($1.sets * $1.reps)
+        self.totalWeight = totalWeight ?? Self.calculateTotalWeight(for: exercises)
+    }
+
+    static func calculateTotalWeight(for exercises: [Exercise]) -> Double {
+        exercises.reduce(0.0) { partialResult, exercise in
+            partialResult + exercise.weight * Double(exercise.sets * exercise.reps)
         }
     }
-}
 
+    func recalculateTotalWeight() {
+        totalWeight = Self.calculateTotalWeight(for: exercises)
+    }
+}

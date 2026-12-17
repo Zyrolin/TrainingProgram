@@ -3,21 +3,13 @@ import SwiftData
 import SwiftUI
 
 struct AddTemplateView: View {
-    private struct DraftExercise: Identifiable {
-        let id = UUID()
-        var name: String
-        var weight: Double
-        var sets: Int
-        var reps: Int
-    }
-
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
     var onTemplateSaved: ((Template) -> Void)?
 
     @State private var templateName: String = ""
-    @State private var draftExercises: [DraftExercise] = []
+    @State private var draftExercises: [WorkoutDraftExercise] = []
 
     @State private var exerciseNameInput: String = ""
     @State private var exerciseWeightInput: String = ""
@@ -47,11 +39,12 @@ struct AddTemplateView: View {
                         TextField("0", text: $exerciseWeightInput)
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 100)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 90)
                     }
 
-                    Stepper("Підходи: \(exerciseSets)", value: $exerciseSets, in: 1...20)
-                    Stepper("Повторення: \(exerciseReps)", value: $exerciseReps, in: 1...100)
+                    Stepper("Підходи: \(exerciseSets)", value: $exerciseSets, in: 1...30)
+                    Stepper("Повторення: \(exerciseReps)", value: $exerciseReps, in: 1...200)
 
                     Button {
                         addDraftExercise()
@@ -67,20 +60,8 @@ struct AddTemplateView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
-                        ForEach(draftExercises) { item in
-                            HStack {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.name)
-                                        .font(.headline)
-                                    Text("\(item.sets) × \(item.reps)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Text("\(item.weight, specifier: "%.1f") кг")
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundStyle(.secondary)
-                            }
+                        ForEach($draftExercises) { $draft in
+                            DraftExerciseEditorRow(draft: $draft)
                         }
                         .onDelete { offsets in
                             draftExercises.remove(atOffsets: offsets)
@@ -90,9 +71,11 @@ struct AddTemplateView: View {
             }
             .navigationTitle("Новий шаблон")
             .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Скасувати") {
+                        AthleteProfile.dismissKeyboard()
                         dismiss()
                     }
                 }
@@ -110,60 +93,57 @@ struct AddTemplateView: View {
         }
     }
 
-    private func addDraftExercise() {
+    @discardableResult
+    private func addDraftExercise() -> Bool {
         let cleanName = exerciseNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanName.isEmpty else {
-            errorMessage = "Введіть назву вправи."
-            showError = true
-            return
+            presentError("Введіть назву вправи.")
+            return false
         }
 
-        let weightText = exerciseWeightInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        let weight: Double
-        if weightText.isEmpty {
-            weight = 0
-        } else if let parsed = SprintStopwatch.parseDecimal(weightText), parsed >= 0 {
-            weight = parsed
-        } else {
-            errorMessage = "Введіть коректну вагу вправі."
-            showError = true
-            return
-        }
-
-        draftExercises.append(
-            DraftExercise(
-                name: cleanName,
-                weight: weight,
-                sets: exerciseSets,
-                reps: exerciseReps
-            )
+        let candidate = WorkoutDraftExercise(
+            name: cleanName,
+            weightInput: exerciseWeightInput,
+            sets: exerciseSets,
+            reps: exerciseReps
         )
+        guard candidate.parsedWeight != nil else {
+            presentError("Введіть коректну вагу вправі.")
+            return false
+        }
 
+        draftExercises.append(candidate)
         exerciseNameInput = ""
         exerciseWeightInput = ""
+        return true
     }
 
     private func saveTemplate() {
+        AthleteProfile.dismissKeyboard()
+
         let cleanTitle = templateName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanTitle.isEmpty else {
-            errorMessage = "Введіть назву шаблону."
-            showError = true
+            presentError("Введіть назву шаблону.")
             return
         }
 
-        // Якщо користувач ввів назву вправи, але забув натиснути «Додати вправу» — додаємо автоматично
-        if !exerciseNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            addDraftExercise()
-            if showError { return }
+        let hasPendingName = !exerciseNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasPendingWeight = !exerciseWeightInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        if hasPendingName || hasPendingWeight {
+            guard addDraftExercise() else { return }
         }
 
-        let exercises = draftExercises.map {
-            Exercise(
-                exerciseName: $0.name,
-                weight: $0.weight,
-                sets: $0.sets,
-                reps: $0.reps
-            )
+        var exercises: [Exercise] = []
+        for draft in draftExercises {
+            guard !draft.trimmedName.isEmpty else {
+                presentError("Назва вправи не може бути порожньою.")
+                return
+            }
+            guard let built = draft.makeExercise() else {
+                presentError("Перевірте коректність ваги у вправі «\(draft.trimmedName)».")
+                return
+            }
+            exercises.append(built)
         }
 
         let template = Template(name: cleanTitle, exercises: exercises)
@@ -172,6 +152,13 @@ struct AddTemplateView: View {
 
         onTemplateSaved?(template)
         dismiss()
+    }
+
+    private func presentError(_ message: String) {
+        errorMessage = message
+        Task { @MainActor in
+            showError = true
+        }
     }
 }
 
@@ -189,4 +176,3 @@ struct AddTemplateView: View {
             inMemory: true
         )
 }
-
