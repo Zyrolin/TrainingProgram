@@ -1,57 +1,53 @@
 # AGENTS.md
 
-Guidelines and project conventions for **Training tracker** (`PET.Training-tracker`).
+Ключові правила та обмеження для AI-агентів у проєкті **Training tracker** (`PET.Training-tracker`).
 
-## 1. Project Overview & Architecture
+Додаткова документація проєкту:
+- `spec.md` — продуктова та функціональна специфікація (яким має бути додаток).
+- `plan.md` — поетапний план розробки та робочий процес.
+- `context.md` — архітектурний контекст, структура файлів, технічні рішення та відомі нюанси.
+- `progress.md` — поточний статус виконання, історія змін і техборг.
 
-- **Platform & Stack:** iOS app built with **SwiftUI**, **SwiftData**, **Swift Charts**, **AVFoundation**, and **PhotosUI**.
-- **Target & Settings:**
-  - Target: `Training tracker` (Bundle ID: `PET.Training-tracker`)
-  - Test target: `Training trackerTests` (Swift Testing)
-  - Deployment target: `IPHONEOS_DEPLOYMENT_TARGET = $(RECOMMENDED_IPHONEOS_DEPLOYMENT_TARGET)` (evaluated `17.0`+)
-  - `GENERATE_INFOPLIST_FILE = YES` (`INFOPLIST_FILE` is empty — add privacy/Info.plist keys via Xcode build settings / `AddInfoPlist`, never a manual `Info.plist`)
-  - Xcode synchronized root groups (`PBXFileSystemSynchronizedRootGroup`) are used: new `.swift` files created inside `Training tracker/` are compiled automatically.
+## 1. Стек, структура та налаштування збірки
 
-### Folder Layout
+- **Стек:** iOS (`17.0+`), **SwiftUI**, **SwiftData**, **Swift Charts**, **AVFoundation**, **PhotosUI**, **Swift Testing** (`Training trackerTests`).
+- **Info.plist:** `GENERATE_INFOPLIST_FILE = YES`. Ключі приватності (`NS*UsageDescription`) додавати через Xcode build settings, не створювати ручний `Info.plist`.
+- **Синхронізовані групи:** проєкт використовує `PBXFileSystemSynchronizedRootGroup` — будь-який новий `.swift` файл у `Training tracker/` компілюється автоматично.
+- **Структура папок (`Training tracker/`):** дотримуватися принципу «один тип — один файл» і розкладати файли строго за призначенням:
+  - `App/` — точка входу (`Training_trackerApp.swift`) та `Assets.xcassets`.
+  - `Models/Entities/` — `@Model`-класи SwiftData (`WorkoutRecord`, `Exercise`, `Template`, `JumpRecord`, `SprintRecord`, `AthleteProfile`).
+  - `Models/Enums/` — усі `enum` проєкту (`JumpType`, `JumpMeasurementMode`, `SprintStartType`, `SprintSurface`, `SprintStopwatchState`, `SprintAudioPhase`, `SprintChartMetric`, `ProgressPeriod`, `CNSReadinessLevel`, `BodyWeightSaveOutcome`).
+  - `Services/` — сервіси, бізнес-логіка та `@Observable`-класи (`SprintStopwatch`, `SprintAudioStarter`, `JumpVideoAnalyzer`, `JumpAnalytics`).
+  - `Views/Add/` — екрани створення/додавання записів (`AddWorkoutView`, `AddTemplateView`, `AddJumpRecordView`, `ManualSprintView`).
+  - `Views/Edit/` — екрани редагування та деталей записів (`EditJumpRecordView`, `SprintDetailView`).
+  - `Views/Components/` — перевикористовувані UI-підсекції та компоненти (`JumpVideoMeasurementSection`).
+  - `Views/Screens/` — кореневий `TabView` та основні вкладки (`MainTabView`, `SprintView`, `ProgressDashboardView`).
 
-Keep files separated by responsibility under `Training tracker/`:
+## 2. Критичні правила SwiftData
 
-- `App/` — App entry point (`Training_trackerApp.swift`) and `Assets.xcassets`.
-- `Models/` — SwiftData `@Model` classes and domain enums (`WorkoutRecord`, `Exercise`, `Template`, `JumpRecord`, `SprintRecord`, `AthleteProfile`).
-- `Services/` — `@Observable` stateful services, timers, audio/video pipelines, and pure analytics helpers (`SprintStopwatch`, `SprintAudioStarter`, `JumpVideoAnalyzer`, `JumpAnalytics`).
-- `Views/` — SwiftUI screens and reusable view sections (`MainTabView`, `AddWorkoutView`, `AddTemplateView`, `AddJumpRecordView`, `EditJumpRecordView`, `JumpVideoMeasurementSection`, `SprintView`, `ManualSprintView`, `SprintDetailView`, `ProgressDashboardView`).
+- **Безпека міграцій:** кожна нова властивість у існуючій `@Model` **має** бути `Optional` або мати значення за замовчуванням **на рівні оголошення** (наприклад, `var name: String = "Тренування"`), а не лише в `init`. Інакше легковагова міграція впаде (`NSCocoaErrorDomain Code=134110`).
+- **Збереження імен схеми:** не перейменовувати збережені властивості `@Model` та `rawValue` у `Codable` enum (зокрема `JumpType.contermovementJump` і `Template.execrcises`) без явного `SchemaMigrationPlan`.
+- **Реєстрація моделей:** кожну нову `@Model` додавати в `.modelContainer(for: [...])` у `Training_trackerApp.swift` та в `#Preview`.
+- **Клонування вправ із шаблонів:** при створенні `WorkoutRecord` із `Template` створювати нові екземпляри `Exercise`, щоб видалення тренування не видаляло вправи шаблону.
+- **Явне збереження:** викликати `try? modelContext.save()` після вставки, редагування та видалення.
 
-## 2. SwiftData Rules (Critical)
+## 3. Swift Concurrency та компілятор
 
-- **Schema migration safety:** Every new property added to an existing `@Model` class **must** be `Optional` or have a **property-level default value** at declaration (e.g., `var name: String = "Тренування"`), not only in `init`. Missing defaults break lightweight migration on existing simulator/device `default.store` databases (`NSCocoaErrorDomain Code=134110`).
-- **Preserve existing schema names:** Do not rename persisted `@Model` properties or `Codable` enum `rawValue`s (e.g., keep `JumpType.contermovementJump` and `Template.execrcises`) unless writing an explicit `SchemaMigrationPlan`.
-- **Register all models:** Any new `@Model` type must be added to `.modelContainer(for: [...])` in `Training_trackerApp.swift` and in SwiftUI `#Preview` blocks.
-- **Clone template exercises:** When creating a `WorkoutRecord` from a `Template`, copy each `Exercise` into a new `Exercise` instance so deleting a workout does not cascade-delete template exercises.
-- **Explicit saves:** Call `try? modelContext.save()` after inserts, edits, and deletes so data persists reliably.
+Проєкт збирається з `SWIFT_VERSION = 5.0`, `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, `SWIFT_APPROACHABLE_CONCURRENCY = YES`, `SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES`:
+- **Делегати Objective-C:** методи протоколів на кшталт `AVSpeechSynthesizerDelegate` позначати `nonisolated` і переходити на `@MainActor` (`Task { @MainActor in ... }`) перед зміною стану.
+- **`@Sendable` замикання:** не звертатися напряму до `@MainActor`-властивостей усередині `@Sendable` замикань (наприклад, у `PhotosPicker`); попередньо захоплювати локальний `let`.
+- **Явні імпорти:** імпортувати кожен модуль, API якого використовується (`Foundation`, `SwiftData`, `SwiftUI`, `Charts`, `AVFoundation`, `PhotosUI` тощо).
 
-## 3. Swift Concurrency & Compiler Settings
+## 4. UI, локалізація та домен
 
-The target builds with:
-- `SWIFT_VERSION = 5.0`
-- `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`
-- `SWIFT_APPROACHABLE_CONCURRENCY = YES`
-- `SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES`
+- **Українська мова:** увесь видимий інтерфейс (заголовки, кнопки, алерти, підказки, підписи графіків, `NS*UsageDescription`) — українською.
+- **Десяткові числа:** парсити введення через `SprintStopwatch.parseDecimal(_:)`, щоб підтримувати і `,`, і `.`.
+- **Навігація:** `MainTabView` містить 4 вкладки (`Тренування`, `Стрибки`, `Спринти`, `Прогрес`). Усередині `NavigationStack` кожної вкладки тримати один кореневий контейнер (`List` або `VStack`).
+- **Сумісність:** не ламати створення тренувань, шаблони та видалення історії при зміні спільних моделей або навігації.
 
-Follow these rules to avoid compiler errors and warnings:
-- **Delegate callbacks:** Methods conforming to non-isolated Objective-C protocols (such as `AVSpeechSynthesizerDelegate`) must be marked `nonisolated` and hop to `@MainActor` (`Task { @MainActor in ... }`) before mutating `@MainActor` state.
-- **`@Sendable` closures:** Do not reference `@MainActor`-isolated properties directly inside `@Sendable` view closures (e.g., `PhotosPicker` label); capture a local `let` value beforehand.
-- **Explicit imports:** Because `MEMBER_IMPORT_VISIBILITY = YES` is enabled, import every module whose APIs you use (`Foundation`, `SwiftData`, `SwiftUI`, `Charts`, `AVFoundation`, `PhotosUI`, etc.).
+## 5. Перевірка та Git
 
-## 4. UI, Localization & Domain Conventions
-
-- **Ukrainian UI:** All visible text, navigation titles, buttons, alerts, placeholders, chart labels, and `NS*UsageDescription` strings must be written in **Ukrainian**.
-- **Locale-safe decimal input:** Always parse user-entered decimals via `SprintStopwatch.parseDecimal(_:)` so both `,` and `.` decimal separators work on Ukrainian keyboards.
-- **Navigation structure:** `MainTabView` hosts the 4 primary tabs (`Тренування`, `Стрибки`, `Спринти`, `Прогрес`). Inside each tab's `NavigationStack`, keep a single root container (e.g., `List` or `VStack`).
-- **Keep existing workouts intact:** Do not break existing workout creation, templates, or history deletion flows when modifying shared models or navigation.
-
-## 5. Verification & Git Workflow
-
-- **Tests after every change:** After every new fix, bug resolution, or feature change, write or update unit tests in `Training trackerTests/` verifying the updated functionality and bug behavior, and run `RunAllTests` (`Training trackerTests` scheme) until all tests pass — **unless the user explicitly specifies that tests are not needed**.
-- **Build check:** After any code change, build the project (using Xcode's `BuildProject` + `GetBuildLog` or `xcodebuild`) and ensure **0 errors and 0 warnings**.
-- **Runtime sanity check:** After SwiftData model or navigation changes, launch the app on Simulator and verify the console has no CoreData/SwiftData migration or UIKit hierarchy errors.
-- **Safe commits:** Check `git status` before committing and commit only files belonging to your task (`git commit --only -m "..." -- <paths>`) so unrelated work-in-progress files are never mixed or reverted.
+- **Тести після змін:** після кожної фічі чи виправлення оновлювати/додавати тести в `Training trackerTests/` і запускати `RunAllTests` (схема `Training trackerTests`), якщо користувач явно не попросив без тестів.
+- **Збірка:** після змін збирати проєкт з результатом **0 errors, 0 warnings**.
+- **Перевірка на симуляторі:** після змін у моделях SwiftData або навігації запускати на симуляторі й перевіряти консоль на відсутність помилок міграції та ієрархії UIKit.
+- **Безпечні коміти:** перевіряти `git status` і комітити лише файли поточної задачі (`git commit --only -m "..." -- <paths>`).
