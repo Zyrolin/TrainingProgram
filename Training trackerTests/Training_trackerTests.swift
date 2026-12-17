@@ -185,4 +185,74 @@ struct Training_trackerTests {
         #expect(CNSReadinessLevel.optimal.title == "Висока готовність")
         #expect(BodyWeightSaveOutcome.saved(75) != .invalidInput)
     }
+
+    @Test func athleteProfileLightweightMigrationDropsRemovedLegacyFields() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AthleteProfileMigration-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let storeURL = tempDir.appendingPathComponent("TrainingTracker.store")
+        let profileID = UUID()
+
+        do {
+            let legacySchema = Schema(versionedSchema: LegacyAthleteProfileSchema.self)
+            let legacyConfig = ModelConfiguration(schema: legacySchema, url: storeURL)
+            let legacyContainer = try ModelContainer(for: legacySchema, configurations: [legacyConfig])
+            let legacyContext = legacyContainer.mainContext
+
+            let legacyProfile = LegacyAthleteProfileSchema.AthleteProfile(
+                id: profileID,
+                bodyWeightKg: 77.4,
+                name: "Атлет",
+                totalWeight: 1250.0
+            )
+            legacyContext.insert(legacyProfile)
+            try legacyContext.save()
+        }
+
+        let currentSchema = Schema([
+            WorkoutRecord.self,
+            Exercise.self,
+            JumpRecord.self,
+            Template.self,
+            SprintRecord.self,
+            AthleteProfile.self
+        ])
+        let currentConfig = ModelConfiguration(schema: currentSchema, url: storeURL)
+        let migratedContainer = try ModelContainer(for: currentSchema, configurations: [currentConfig])
+        let migratedProfiles = try migratedContainer.mainContext.fetch(FetchDescriptor<AthleteProfile>())
+
+        #expect(migratedProfiles.count == 1)
+        #expect(migratedProfiles.first?.id == profileID)
+        #expect(migratedProfiles.first?.bodyWeightKg == 77.4)
+    }
+}
+
+private enum LegacyAthleteProfileSchema: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
+    static var models: [any PersistentModel.Type] { [AthleteProfile.self] }
+
+    @Model
+    final class AthleteProfile {
+        var id: UUID
+        var bodyWeightKg: Double?
+        var updatedAt: Date
+        var name: String = "Тренування"
+        var totalWeight: Double = 0.0
+
+        init(
+            id: UUID = UUID(),
+            bodyWeightKg: Double? = nil,
+            updatedAt: Date = Date(),
+            name: String = "Атлет",
+            totalWeight: Double = 0.0
+        ) {
+            self.id = id
+            self.bodyWeightKg = bodyWeightKg
+            self.updatedAt = updatedAt
+            self.name = name
+            self.totalWeight = totalWeight
+        }
+    }
 }

@@ -4,24 +4,18 @@ import UIKit
 
 @Model
 class AthleteProfile {
-    var id: UUID
+    var id: UUID = UUID()
     var bodyWeightKg: Double?
-    var updatedAt: Date
-    var name: String = "Тренування"
-    var totalWeight: Double = 0.0
+    var updatedAt: Date = Date()
 
     init(
         id: UUID = UUID(),
         bodyWeightKg: Double? = nil,
-        updatedAt: Date = Date(),
-        name: String = "Атлет",
-        totalWeight: Double = 0.0
+        updatedAt: Date = Date()
     ) {
         self.id = id
         self.bodyWeightKg = bodyWeightKg
         self.updatedAt = updatedAt
-        self.name = name
-        self.totalWeight = totalWeight
     }
 }
 
