@@ -16,8 +16,8 @@
 - **Структура папок (`Training tracker/`):** дотримуватися принципу «один тип — один файл» і розкладати файли строго за призначенням:
   - `App/` — точка входу (`Training_trackerApp.swift`) та `Assets.xcassets`.
   - `Models/Entities/` — `@Model`-класи SwiftData (`WorkoutRecord`, `Exercise`, `Template`, `JumpRecord`, `SprintRecord`, `AthleteProfile`).
-  - `Models/Enums/` — усі `enum` проєкту (`JumpType`, `JumpMeasurementMode`, `SprintStartType`, `SprintSurface`, `SprintStopwatchState`, `SprintAudioPhase`, `SprintChartMetric`, `WorkoutChartMetric`, `ProgressPeriod`, `CNSReadinessLevel`, `BodyWeightSaveOutcome`).
-  - `Services/` — сервіси, бізнес-логіка, моделі чернеток/аналітики та `@Observable`-класи (`SprintStopwatch`, `SprintAudioStarter`, `JumpVideoAnalyzer`, `JumpAnalytics`, `WorkoutAnalytics`, `WorkoutDraftExercise`, `ExerciseProgressPoint`).
+  - `Models/Enums/` — усі `enum` проєкту (`JumpType`, `JumpMeasurementMode`, `JumpChartMetric`, `EURInterpretationLevel`, `SprintStartType`, `SprintSurface`, `SprintStopwatchState`, `SprintAudioPhase`, `SprintChartMetric`, `WorkoutChartMetric`, `ProgressPeriod`, `CNSReadinessLevel`, `BodyWeightSaveOutcome`).
+  - `Services/` — сервіси, бізнес-логіка, моделі чернеток/аналітики та `@Observable`-класи (`SprintStopwatch`, `SprintAudioStarter`, `SprintAnalytics`, `SprintSplitSegment`, `SprintSegmentDelta`, `SprintComparisonResult`, `SprintDraftSplit`, `SprintVelocityChartPoint`, `JumpVideoAnalyzer`, `JumpAnalytics`, `CNSReadinessSummary`, `EURSummary`, `WorkoutAnalytics`, `WorkoutDraftExercise`, `ExerciseProgressPoint`).
   - `Views/Add/` — екрани створення/додавання записів (`AddWorkoutView`, `AddTemplateView`, `AddJumpRecordView`, `ManualSprintView`).
   - `Views/Edit/` — екрани редагування та деталей записів (`EditWorkoutView`, `EditTemplateView`, `EditJumpRecordView`, `SprintDetailView`).
   - `Views/Components/` — перевикористовувані UI-підсекції та компоненти (`JumpVideoMeasurementSection`, `DraftExerciseEditorRow`).
@@ -35,7 +35,7 @@
 
 Проєкт збирається з `SWIFT_VERSION = 5.0`, `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, `SWIFT_APPROACHABLE_CONCURRENCY = YES`, `SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES`:
 - **Делегати Objective-C:** методи протоколів на кшталт `AVSpeechSynthesizerDelegate` позначати `nonisolated` і переходити на `@MainActor` (`Task { @MainActor in ... }`) перед зміною стану.
-- **`@Sendable` замикання:** не звертатися напряму до `@MainActor`-властивостей усередині `@Sendable` замикань (наприклад, у `PhotosPicker`); попередньо захоплювати локальний `let`.
+- **`@Sendable` замикання:** не звертатися напряму до `@MainActor`-властивості усередині `@Sendable` замикань (наприклад, у `PhotosPicker`); попередньо захоплювати локальний `let`.
 - **Явні імпорти:** імпортувати кожен модуль, API якого використовується (`Foundation`, `SwiftData`, `SwiftUI`, `Charts`, `AVFoundation`, `PhotosUI` тощо).
 
 ## 4. UI, локалізація та домен
@@ -48,6 +48,6 @@
 ## 5. Перевірка та Git
 
 - **Тести після змін:** після кожної фічі чи виправлення оновлювати/додавати тести в `Training trackerTests/` і запускати `RunAllTests` (схема `Training tracker`), якщо користувач явно не попросив без тестів.
-- **Збірка:** після змін збирати проєкт з результатом **0 errors, 0 warnings**.
+- **Збірка:** після змін збирати проєкт з результатом **0 errors, 0 warnings** (якщо одночасно змінено публічний інтерфейс `Training tracker` і тести `Training trackerTests`, спочатку викликати `BuildProject(buildForTesting: false)`, а потім `BuildProject(buildForTesting: true)`, оскільки таргети компілюються паралельно).
 - **Перевірка на симуляторі:** після змін у моделях SwiftData або навігації запускати на симуляторі й перевіряти консоль на відсутність помилок міграції та ієрархії UIKit.
 - **Безпечні коміти:** перевіряти `git status` і комітити лише файли поточної задачі (`git commit --only -m "..." -- <paths>`).

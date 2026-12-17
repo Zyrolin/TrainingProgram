@@ -1,3 +1,4 @@
+import Foundation
 import SwiftData
 import SwiftUI
 
@@ -14,6 +15,7 @@ struct SprintView: View {
     @State private var surface: SprintSurface = .track
     @State private var isAudioStartEnabled: Bool = false
     @State private var runNotes: String = ""
+    @State private var splitDistancesInput: String = ""
 
     @State private var selectedDistanceFilter: Double? = nil
     @State private var showManualEntry = false
@@ -55,6 +57,27 @@ struct SprintView: View {
         return sprints
             .filter { $0.distance == activeDistance && $0.time > 0 }
             .min(by: { $0.time < $1.time })
+    }
+
+    private var finishedRunSegments: [SprintSplitSegment] {
+        guard stopwatch.state == .finished,
+              !stopwatch.splits.isEmpty,
+              let distance = activeDistance,
+              distance > 0,
+              stopwatch.finalElapsed > 0 else {
+            return []
+        }
+        let parsedMarks = SprintAnalytics.parseSplitDistanceMarks(
+            splitDistancesInput,
+            expectedCount: stopwatch.splits.count,
+            totalDistance: distance
+        )
+        return SprintAnalytics.buildSegments(
+            totalDistance: distance,
+            totalTime: stopwatch.finalElapsed,
+            splits: stopwatch.splits,
+            splitDistances: parsedMarks
+        )
     }
 
     var body: some View {
@@ -323,6 +346,14 @@ struct SprintView: View {
 
             case .finished:
                 VStack(spacing: 10) {
+                    if !stopwatch.splits.isEmpty {
+                        TextField(
+                            "Відмітки сплітів у м через пробіл, напр. 10 20 (опц.)",
+                            text: $splitDistancesInput
+                        )
+                        .textFieldStyle(.roundedBorder)
+                    }
+
                     TextField("Нотатка до забігу (необов'язково)", text: $runNotes)
                         .textFieldStyle(.roundedBorder)
 
@@ -330,6 +361,7 @@ struct SprintView: View {
                         Button {
                             stopwatch.reset()
                             runNotes = ""
+                            splitDistancesInput = ""
                         } label: {
                             Label("Скинути", systemImage: "arrow.counterclockwise")
                                 .font(.headline)
@@ -356,18 +388,43 @@ struct SprintView: View {
 
     private var liveSplitsSection: some View {
         Section("Спліти поточного забігу") {
-            ForEach(Array(stopwatch.splits.enumerated()), id: \.offset) { index, split in
-                let previous = index == 0 ? 0 : stopwatch.splits[index - 1]
-                let delta = max(0, split - previous)
-                HStack {
-                    Text("Спліт \(index + 1)")
-                        .fontWeight(.medium)
-                    Spacer()
-                    Text("+\(SprintStopwatch.formatTime(delta)) с")
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    Text("\(SprintStopwatch.formatTime(split)) с")
-                        .font(.body.monospacedDigit().weight(.semibold))
+            if finishedRunSegments.count > 1 {
+                let peak = SprintAnalytics.peakSegment(in: finishedRunSegments)
+                ForEach(finishedRunSegments) { segment in
+                    HStack {
+                        Text(segment.rangeTitle)
+                            .fontWeight(.medium)
+                        if peak?.index == segment.index {
+                            Text("Пік")
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(Color.orange.opacity(0.2), in: Capsule())
+                                .foregroundStyle(.orange)
+                        }
+                        Spacer()
+                        Text("+\(SprintStopwatch.formatTime(segment.segmentTime)) с")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Text(String(format: "%.2f м/с", segment.speedMPS))
+                            .font(.subheadline.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(.blue)
+                    }
+                }
+            } else {
+                ForEach(Array(stopwatch.splits.enumerated()), id: \.offset) { index, split in
+                    let previous = index == 0 ? 0 : stopwatch.splits[index - 1]
+                    let delta = max(0, split - previous)
+                    HStack {
+                        Text("Спліт \(index + 1)")
+                            .fontWeight(.medium)
+                        Spacer()
+                        Text("+\(SprintStopwatch.formatTime(delta)) с")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Text("\(SprintStopwatch.formatTime(split)) с")
+                            .font(.body.monospacedDigit().weight(.semibold))
+                    }
                 }
             }
         }
@@ -436,6 +493,8 @@ struct SprintView: View {
 
     private func sprintRow(_ sprint: SprintRecord) -> some View {
         let isPR = bestRecordIDByDistance[sprint.distance] == sprint.id
+        let segments = SprintAnalytics.buildSegments(for: sprint)
+        let peak = segments.count > 1 ? SprintAnalytics.peakSegment(in: segments) : nil
 
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center) {
@@ -483,6 +542,11 @@ struct SprintView: View {
                 Text(sprint.startType.rawValue)
                 Text("•")
                 Text(sprint.surface.rawValue)
+                if let peak {
+                    Text("•")
+                    Text(String(format: "Пік: %.2f м/с (%@)", peak.speedMPS, peak.rangeTitle))
+                        .foregroundStyle(.orange)
+                }
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -554,11 +618,27 @@ struct SprintView: View {
             return
         }
 
+        let trimmedSplitMarks = splitDistancesInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        var parsedSplitMarks: [Double]? = nil
+        if !trimmedSplitMarks.isEmpty && !stopwatch.splits.isEmpty {
+            guard let marks = SprintAnalytics.parseSplitDistanceMarks(
+                trimmedSplitMarks,
+                expectedCount: stopwatch.splits.count,
+                totalDistance: distance
+            ) else {
+                alertMessage = "Вкажіть \(stopwatch.splits.count) зростаючі відмітки дистанції (менші за \(Self.formatDistance(distance)) м) або залиште поле порожнім для рівного поділу."
+                showAlert = true
+                return
+            }
+            parsedSplitMarks = marks
+        }
+
         let cleanNotes = runNotes.trimmingCharacters(in: .whitespacesAndNewlines)
         let record = SprintRecord(
             distance: distance,
             time: elapsed,
             splits: stopwatch.splits,
+            splitDistances: parsedSplitMarks,
             startType: startType,
             surface: surface,
             notes: cleanNotes.isEmpty ? nil : cleanNotes
@@ -569,6 +649,7 @@ struct SprintView: View {
 
         stopwatch.reset()
         runNotes = ""
+        splitDistancesInput = ""
     }
 
     private func deleteSprints(offsets: IndexSet) {

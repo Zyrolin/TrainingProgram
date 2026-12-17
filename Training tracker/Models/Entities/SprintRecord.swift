@@ -8,6 +8,7 @@ class SprintRecord {
     var distance: Double
     var time: Double
     var splits: [Double]
+    var splitDistances: [Double]? = nil
     var startType: SprintStartType
     var surface: SprintSurface
     var notes: String?
@@ -18,6 +19,7 @@ class SprintRecord {
         distance: Double,
         time: Double,
         splits: [Double] = [],
+        splitDistances: [Double]? = nil,
         startType: SprintStartType = .standing,
         surface: SprintSurface = .track,
         notes: String? = nil
@@ -27,6 +29,7 @@ class SprintRecord {
         self.distance = distance
         self.time = time
         self.splits = splits
+        self.splitDistances = splitDistances
         self.startType = startType
         self.surface = surface
         self.notes = notes

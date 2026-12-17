@@ -1,14 +1,5 @@
 import Foundation
 
-struct CNSReadinessSummary {
-    let level: CNSReadinessLevel
-    let latestCMJ: Double
-    let baselineAverage: Double
-    let percentDeviation: Double
-    let baselineSampleCount: Int
-    let windowDays: Int
-}
-
 struct JumpAnalytics {
     private init() {}
 
@@ -76,6 +67,52 @@ struct JumpAnalytics {
             percentDeviation: deviation,
             baselineSampleCount: baselinePool.count,
             windowDays: windowDays
+        )
+    }
+
+    /// Eccentric Utilization Ratio (EUR = CMJ / SJ)
+    static func eccentricUtilizationRatio(
+        from records: [JumpRecord],
+        startDate: Date? = nil
+    ) -> EURSummary? {
+        let filtered: [JumpRecord]
+        if let startDate {
+            filtered = records.filter { $0.date >= startDate }
+        } else {
+            filtered = records
+        }
+
+        let bestCMJ = filtered
+            .filter { $0.type == .contermovementJump && $0.height > 0 }
+            .map(\.height)
+            .max()
+        let bestSJ = filtered
+            .filter { $0.type == .squatJump && $0.height > 0 }
+            .map(\.height)
+            .max()
+
+        guard let cmj = bestCMJ, let sj = bestSJ, sj > 0 else {
+            return nil
+        }
+
+        let ratio = cmj / sj
+        let percentGain = (ratio - 1.0) * 100.0
+
+        let level: EURInterpretationLevel
+        if ratio < 1.05 {
+            level = .speedDeficit
+        } else if ratio <= 1.15 {
+            level = .balanced
+        } else {
+            level = .strengthDeficit
+        }
+
+        return EURSummary(
+            bestCMJ: cmj,
+            bestSJ: sj,
+            ratio: ratio,
+            percentGain: percentGain,
+            level: level
         )
     }
 }

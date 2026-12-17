@@ -1,4 +1,5 @@
 import Charts
+import Foundation
 import SwiftData
 import SwiftUI
 
@@ -14,6 +15,7 @@ struct ProgressDashboardView: View {
     @State private var selectedWorkoutMetric: WorkoutChartMetric = .volume
     @State private var selectedExerciseName: String = ""
     @State private var selectedJumpType: JumpType = .contermovementJump
+    @State private var selectedJumpMetric: JumpChartMetric = .height
     @State private var selectedSprintDistance: Double = 30
     @State private var selectedSprintMetric: SprintChartMetric = .time
 
@@ -65,6 +67,13 @@ struct ProgressDashboardView: View {
         JumpAnalytics.cnsReadiness(from: jumpRecords)
     }
 
+    private var eurSummary: EURSummary? {
+        JumpAnalytics.eccentricUtilizationRatio(
+            from: jumpRecords,
+            startDate: selectedPeriod.startDate
+        ) ?? JumpAnalytics.eccentricUtilizationRatio(from: jumpRecords)
+    }
+
     private var workoutsInPeriodCount: Int {
         guard let startDate = selectedPeriod.startDate else { return workouts.count }
         return workouts.filter { $0.date >= startDate }.count
@@ -103,6 +112,9 @@ struct ProgressDashboardView: View {
                 sprintProgressChartSection
                 if let readiness = cnsReadiness {
                     cnsSummarySection(readiness)
+                }
+                if let eur = eurSummary {
+                    eurSummarySection(eur)
                 }
                 athleteProfileSection
             }
@@ -400,49 +412,172 @@ struct ProgressDashboardView: View {
             }
             .pickerStyle(.segmented)
 
-            if filteredJumps.isEmpty {
-                ContentUnavailableView(
-                    "Немає даних для графіка",
-                    systemImage: "chart.xyaxis.line",
-                    description: Text("За обраний період немає записів \(selectedJumpType.shortName).")
-                )
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 8)
-            } else {
-                Chart(filteredJumps) { record in
-                    AreaMark(
-                        x: .value("Дата", record.date),
-                        y: .value("Висота (см)", record.height)
-                    )
-                    .foregroundStyle(Color.blue.opacity(0.12))
-
-                    LineMark(
-                        x: .value("Дата", record.date),
-                        y: .value("Висота (см)", record.height)
-                    )
-                    .foregroundStyle(.blue)
-                    .interpolationMethod(.catmullRom)
-
-                    PointMark(
-                        x: .value("Дата", record.date),
-                        y: .value("Висота (см)", record.height)
-                    )
-                    .foregroundStyle(.blue)
+            Picker("Метрика", selection: $selectedJumpMetric) {
+                ForEach(JumpChartMetric.allCases) { metric in
+                    Text(metric.rawValue).tag(metric)
                 }
-                .chartYAxisLabel("см")
-                .chartYScale(domain: .automatic(includesZero: false))
-                .frame(height: 200)
-                .padding(.vertical, 6)
+            }
+            .pickerStyle(.segmented)
 
-                if let maxRecord = filteredJumps.max(by: { $0.height < $1.height }) {
-                    HStack {
-                        Text("Максимум за період:")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Text(String(format: "%.1f см", maxRecord.height))
-                            .font(.caption.bold().monospacedDigit())
+            switch selectedJumpMetric {
+            case .height:
+                if filteredJumps.isEmpty {
+                    ContentUnavailableView(
+                        "Немає даних для графіка",
+                        systemImage: "chart.xyaxis.line",
+                        description: Text("За обраний період немає записів \(selectedJumpType.shortName).")
+                    )
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                } else {
+                    Chart(filteredJumps) { record in
+                        AreaMark(
+                            x: .value("Дата", record.date),
+                            y: .value("Висота (см)", record.height)
+                        )
+                        .foregroundStyle(Color.blue.opacity(0.12))
+
+                        LineMark(
+                            x: .value("Дата", record.date),
+                            y: .value("Висота (см)", record.height)
+                        )
+                        .foregroundStyle(.blue)
+                        .interpolationMethod(.catmullRom)
+
+                        PointMark(
+                            x: .value("Дата", record.date),
+                            y: .value("Висота (см)", record.height)
+                        )
+                        .foregroundStyle(.blue)
                     }
+                    .chartYAxisLabel("см")
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .frame(height: 200)
+                    .padding(.vertical, 6)
+
+                    if let maxRecord = filteredJumps.max(by: { $0.height < $1.height }) {
+                        HStack {
+                            Text("Максимум за період:")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(String(format: "%.1f см", maxRecord.height))
+                                .font(.caption.bold().monospacedDigit())
+                        }
+                    }
+                }
+
+            case .rsi:
+                let rsiRecords = filteredJumps.filter { $0.rsi != nil }
+                if rsiRecords.isEmpty {
+                    ContentUnavailableView(
+                        "Немає даних RSI",
+                        systemImage: "timer",
+                        description: Text("Додайте час контакту до записів \(selectedJumpType.shortName), щоб бачити динаміку RSI.")
+                    )
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                } else {
+                    Chart(rsiRecords) { record in
+                        let rsiValue = record.rsi ?? 0
+                        AreaMark(
+                            x: .value("Дата", record.date),
+                            y: .value("RSI", rsiValue)
+                        )
+                        .foregroundStyle(Color.indigo.opacity(0.14))
+
+                        LineMark(
+                            x: .value("Дата", record.date),
+                            y: .value("RSI", rsiValue)
+                        )
+                        .foregroundStyle(.indigo)
+                        .interpolationMethod(.catmullRom)
+
+                        PointMark(
+                            x: .value("Дата", record.date),
+                            y: .value("RSI", rsiValue)
+                        )
+                        .foregroundStyle(.indigo)
+                    }
+                    .chartYAxisLabel("RSI")
+                    .chartYScale(domain: .automatic(includesZero: false))
+                    .frame(height: 200)
+                    .padding(.vertical, 6)
+
+                    if let maxRSI = rsiRecords.compactMap(\.rsi).max() {
+                        HStack {
+                            Text("Максимальний RSI за період:")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Text(String(format: "%.2f", maxRSI))
+                                .font(.caption.bold().monospacedDigit())
+                        }
+                    }
+                }
+
+            case .peakPower:
+                if let bodyWeightKg {
+                    let powerRecords = filteredJumps.filter {
+                        $0.peakPowerWatts(bodyWeightKg: bodyWeightKg) != nil
+                    }
+                    if powerRecords.isEmpty {
+                        ContentUnavailableView(
+                            "Немає даних для графіка",
+                            systemImage: "bolt.slash",
+                            description: Text("За обраний період немає записів \(selectedJumpType.shortName).")
+                        )
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                    } else {
+                        Chart(powerRecords) { record in
+                            let watts = record.peakPowerWatts(bodyWeightKg: bodyWeightKg) ?? 0
+                            AreaMark(
+                                x: .value("Дата", record.date),
+                                y: .value("Потужність (Вт)", watts)
+                            )
+                            .foregroundStyle(Color.purple.opacity(0.14))
+
+                            LineMark(
+                                x: .value("Дата", record.date),
+                                y: .value("Потужність (Вт)", watts)
+                            )
+                            .foregroundStyle(.purple)
+                            .interpolationMethod(.catmullRom)
+
+                            PointMark(
+                                x: .value("Дата", record.date),
+                                y: .value("Потужність (Вт)", watts)
+                            )
+                            .foregroundStyle(.purple)
+                        }
+                        .chartYAxisLabel("Вт")
+                        .chartYScale(domain: .automatic(includesZero: false))
+                        .frame(height: 200)
+                        .padding(.vertical, 6)
+
+                        let maxWatts = powerRecords
+                            .compactMap { $0.peakPowerWatts(bodyWeightKg: bodyWeightKg) }
+                            .max()
+                        if let maxWatts {
+                            HStack {
+                                Text("Пікова потужність за період:")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Text("\(Int(maxWatts.rounded())) Вт")
+                                    .font(.caption.bold().monospacedDigit())
+                            }
+                        }
+                    }
+                } else {
+                    ContentUnavailableView(
+                        "Не вказано вагу атлета",
+                        systemImage: "scalemass",
+                        description: Text("Збережіть вагу тіла в секції «Профіль атлета» нижче для розрахунку пікової потужності (Вт).")
+                    )
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
                 }
             }
         }
@@ -535,6 +670,30 @@ struct ProgressDashboardView: View {
                 Text(String(format: "%+.1f%%", readiness.percentDeviation))
                     .font(.subheadline.bold().monospacedDigit())
                     .foregroundStyle(readiness.level.color)
+            }
+        }
+    }
+
+    private func eurSummarySection(_ eur: EURSummary) -> some View {
+        Section("Індекс пружності EUR (CMJ / SJ)") {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text(eur.level.title)
+                        .font(.headline)
+                        .foregroundStyle(eur.level.color)
+                    Spacer()
+                    Text(String(format: "%.2f (%+.1f%%)", eur.ratio, eur.percentGain))
+                        .font(.subheadline.bold().monospacedDigit())
+                        .foregroundStyle(eur.level.color)
+                }
+
+                Text(eur.level.recommendation)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Text(String(format: "Кращий CMJ: %.1f см • Кращий SJ: %.1f см", eur.bestCMJ, eur.bestSJ))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
             }
         }
     }

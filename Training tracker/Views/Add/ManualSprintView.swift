@@ -1,3 +1,4 @@
+import Foundation
 import SwiftData
 import SwiftUI
 
@@ -11,8 +12,9 @@ struct ManualSprintView: View {
     @State private var date: Date = Date()
     @State private var startType: SprintStartType
     @State private var surface: SprintSurface
-    @State private var splits: [Double] = []
-    @State private var newSplitInput: String = ""
+    @State private var draftSplits: [SprintDraftSplit] = []
+    @State private var newSplitTimeInput: String = ""
+    @State private var newSplitDistanceInput: String = ""
     @State private var notes: String = ""
 
     @State private var showError = false
@@ -46,6 +48,26 @@ struct ManualSprintView: View {
 
     private var parsedTime: Double? {
         SprintStopwatch.parseDecimal(timeInput)
+    }
+
+    private var extractedSplitArrays: (splits: [Double], splitDistances: [Double]?) {
+        SprintDraftSplit.extractArrays(from: draftSplits)
+    }
+
+    private var previewSegments: [SprintSplitSegment] {
+        guard let distance = activeDistance,
+              let time = parsedTime,
+              distance > 0,
+              time > 0 else {
+            return []
+        }
+        let extracted = extractedSplitArrays
+        return SprintAnalytics.buildSegments(
+            totalDistance: distance,
+            totalTime: time,
+            splits: extracted.splits,
+            splitDistances: extracted.splitDistances
+        )
     }
 
     var body: some View {
@@ -144,26 +166,65 @@ struct ManualSprintView: View {
                     }
                 }
 
-                Section("Спліти (необов'язково)") {
-                    ForEach(Array(splits.enumerated()), id: \.offset) { index, split in
+                Section {
+                    ForEach(Array(draftSplits.enumerated()), id: \.element.id) { index, split in
                         HStack {
-                            Text("Спліт \(index + 1)")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Спліт \(index + 1)")
+                                if let mark = split.distanceMark {
+                                    Text("\(SprintSplitSegment.formatMeters(mark)) м")
+                                        .font(.caption2)
+                                        .foregroundStyle(.blue)
+                                } else {
+                                    Text("Рівний поділ (авто)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
                             Spacer()
-                            Text("\(SprintStopwatch.formatTime(split)) с")
+                            Text("\(SprintStopwatch.formatTime(split.cumulativeTime)) с")
                                 .monospacedDigit()
                         }
                     }
                     .onDelete { offsets in
-                        splits.remove(atOffsets: offsets)
+                        draftSplits.remove(atOffsets: offsets)
                     }
 
-                    HStack {
-                        TextField("Наприклад, 1.85", text: $newSplitInput)
+                    HStack(spacing: 8) {
+                        TextField("Час, с (1.85)", text: $newSplitTimeInput)
                             .keyboardType(.decimalPad)
+
+                        Divider()
+
+                        TextField("Відмітка, м (опц.)", text: $newSplitDistanceInput)
+                            .keyboardType(.decimalPad)
+
                         Button("Додати") {
                             addSplit()
                         }
-                        .disabled(SprintStopwatch.parseDecimal(newSplitInput) == nil)
+                        .disabled(SprintStopwatch.parseDecimal(newSplitTimeInput) == nil)
+                    }
+                } header: {
+                    Text("Спліти (необов'язково)")
+                } footer: {
+                    Text("Без відміток у метрах дистанція ділиться на рівні відрізки автоматично.")
+                }
+
+                if previewSegments.count > 1 {
+                    Section("Попередній аналіз відрізків") {
+                        ForEach(previewSegments) { segment in
+                            HStack {
+                                Text(segment.rangeTitle)
+                                    .font(.subheadline.weight(.medium))
+                                Spacer()
+                                Text("+\(SprintStopwatch.formatTime(segment.segmentTime)) с")
+                                    .font(.caption.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                                Text(String(format: "%.2f м/с", segment.speedMPS))
+                                    .font(.subheadline.weight(.semibold).monospacedDigit())
+                                    .foregroundStyle(.blue)
+                            }
+                        }
                     }
                 }
 
@@ -195,14 +256,38 @@ struct ManualSprintView: View {
     }
 
     private func addSplit() {
-        guard let split = SprintStopwatch.parseDecimal(newSplitInput), split > 0 else {
-            errorMessage = "Введіть коректний час спліту більше 0."
+        guard let splitTime = SprintStopwatch.parseDecimal(newSplitTimeInput), splitTime > 0 else {
+            errorMessage = "Введіть коректний час спліту більше 0 с."
             showError = true
             return
         }
-        splits.append(split)
-        splits.sort()
-        newSplitInput = ""
+
+        if let totalTime = parsedTime, totalTime > 0, splitTime >= totalTime {
+            errorMessage = "Час спліту має бути меншим за загальний час забігу."
+            showError = true
+            return
+        }
+
+        let trimmedMark = newSplitDistanceInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        var parsedMark: Double? = nil
+        if !trimmedMark.isEmpty {
+            guard let mark = SprintStopwatch.parseDecimal(trimmedMark), mark > 0 else {
+                errorMessage = "Введіть коректну відмітку спліту більше 0 м."
+                showError = true
+                return
+            }
+            if let totalDistance = activeDistance, totalDistance > 0, mark >= totalDistance {
+                errorMessage = "Відмітка спліту має бути меншою за загальну дистанцію."
+                showError = true
+                return
+            }
+            parsedMark = mark
+        }
+
+        draftSplits.append(SprintDraftSplit(cumulativeTime: splitTime, distanceMark: parsedMark))
+        draftSplits.sort { $0.cumulativeTime < $1.cumulativeTime }
+        newSplitTimeInput = ""
+        newSplitDistanceInput = ""
     }
 
     private func saveRecord() {
@@ -217,12 +302,27 @@ struct ManualSprintView: View {
             return
         }
 
+        let extracted = extractedSplitArrays
+        if extracted.splits.contains(where: { $0 >= time }) {
+            errorMessage = "Усі спліти мають бути меншими за загальний час забігу."
+            showError = true
+            return
+        }
+
+        if let marks = extracted.splitDistances,
+           !SprintAnalytics.areValidIncreasingMarks(marks, totalDistance: distance) {
+            errorMessage = "Відмітки дистанції сплітів мають зростати та бути меншими за загальну дистанцію."
+            showError = true
+            return
+        }
+
         let cleanNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         let record = SprintRecord(
             date: date,
             distance: distance,
             time: time,
-            splits: splits.sorted(),
+            splits: extracted.splits,
+            splitDistances: extracted.splitDistances,
             startType: startType,
             surface: surface,
             notes: cleanNotes.isEmpty ? nil : cleanNotes

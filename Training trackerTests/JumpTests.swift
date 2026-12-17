@@ -88,4 +88,51 @@ struct JumpTests {
         let highSummary = JumpAnalytics.cnsReadiness(from: [baseline1, baseline2, highLatest])
         #expect(highSummary?.level == .highFatigue)
     }
+
+    @Test func eccentricUtilizationRatioClassifiesAllLevelsAndFiltersByStartDate() {
+        let now = Date()
+        let day: TimeInterval = 86_400
+
+        // Без SJ або без CMJ -> nil
+        #expect(JumpAnalytics.eccentricUtilizationRatio(from: [JumpRecord(height: 50, type: .contermovementJump)]) == nil)
+        #expect(JumpAnalytics.eccentricUtilizationRatio(from: [JumpRecord(height: 45, type: .squatJump)]) == nil)
+
+        // < 1.05 -> .speedDeficit (41 / 40 = 1.025)
+        let speedDeficitSummary = JumpAnalytics.eccentricUtilizationRatio(
+            from: [
+                JumpRecord(height: 40, type: .squatJump),
+                JumpRecord(height: 41, type: .contermovementJump)
+            ]
+        )
+        #expect(speedDeficitSummary?.level == .speedDeficit)
+        #expect(abs((speedDeficitSummary?.ratio ?? 0) - 1.025) < 0.0001)
+        #expect(abs((speedDeficitSummary?.percentGain ?? 0) - 2.5) < 0.01)
+
+        // 1.05...1.15 -> .balanced (44 / 40 = 1.10)
+        let balancedSummary = JumpAnalytics.eccentricUtilizationRatio(
+            from: [
+                JumpRecord(height: 40, type: .squatJump),
+                JumpRecord(height: 44, type: .contermovementJump)
+            ]
+        )
+        #expect(balancedSummary?.level == .balanced)
+        #expect(abs((balancedSummary?.ratio ?? 0) - 1.10) < 0.0001)
+
+        // > 1.15 -> .strengthDeficit (48 / 40 = 1.20), також перевірка startDate
+        let oldHigherSJ = JumpRecord(date: now.addingTimeInterval(-45 * day), height: 46, type: .squatJump)
+        let recentSJ = JumpRecord(date: now.addingTimeInterval(-3 * day), height: 40, type: .squatJump)
+        let recentCMJ = JumpRecord(date: now.addingTimeInterval(-2 * day), height: 48, type: .contermovementJump)
+
+        let recentWindowStart = now.addingTimeInterval(-7 * day)
+        let filteredEUR = JumpAnalytics.eccentricUtilizationRatio(
+            from: [oldHigherSJ, recentSJ, recentCMJ],
+            startDate: recentWindowStart
+        )
+        #expect(filteredEUR?.bestSJ == 40)
+        #expect(filteredEUR?.bestCMJ == 48)
+        #expect(filteredEUR?.level == .strengthDeficit)
+        #expect(abs((filteredEUR?.ratio ?? 0) - 1.20) < 0.0001)
+
+        #expect(JumpChartMetric.allCases.count == 3)
+    }
 }

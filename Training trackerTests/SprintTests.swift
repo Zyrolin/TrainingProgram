@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import Testing
 @testable import Training_tracker
 
@@ -60,5 +61,223 @@ struct SprintTests {
         let zeroTimeSprint = SprintRecord(distance: 30, time: 0)
         #expect(zeroTimeSprint.averageSpeedMPS == 0)
         #expect(zeroTimeSprint.averageSpeedKMH == 0)
+    }
+
+    @Test func buildSegmentsDividesDistanceEquallyWhenSplitDistancesOmitted() {
+        // 30 м за 4.20 с із двома сплітами (1.80 с, 3.05 с) -> три рівні відрізки по 10 м
+        let record = SprintRecord(
+            distance: 30,
+            time: 4.20,
+            splits: [1.80, 3.05],
+            splitDistances: nil
+        )
+
+        let segments = SprintAnalytics.buildSegments(for: record)
+        #expect(segments.count == 3)
+
+        #expect(segments[0].rangeTitle == "0–10 м")
+        #expect(abs(segments[0].segmentTime - 1.80) < 0.0001)
+        #expect(abs(segments[0].speedMPS - (10.0 / 1.80)) < 0.0001)
+
+        #expect(segments[1].rangeTitle == "10–20 м")
+        #expect(abs(segments[1].segmentTime - 1.25) < 0.0001)
+        #expect(abs(segments[1].speedMPS - 8.0) < 0.0001)
+
+        #expect(segments[2].rangeTitle == "20–30 м")
+        #expect(abs(segments[2].segmentTime - 1.15) < 0.0001)
+        #expect(abs(segments[2].speedMPS - (10.0 / 1.15)) < 0.0001)
+        #expect(segments[2].isFinish == true)
+
+        let peak = SprintAnalytics.peakSegment(in: segments)
+        #expect(peak?.index == 3)
+
+        let profilePoints = SprintAnalytics.velocityProfilePoints(for: segments, series: "Цей забіг")
+        #expect(profilePoints.count == 4)
+        #expect(profilePoints[0].distanceMark == 0)
+        #expect(profilePoints[0].speedMPS == 0)
+        #expect(profilePoints[3].distanceMark == 30)
+    }
+
+    @Test func buildSegmentsUsesExplicitSplitDistancesAndFallsBackWhenInvalid() {
+        // 60 м із нерівними відмітками 10 м та 30 м
+        let customMarksRecord = SprintRecord(
+            distance: 60,
+            time: 7.40,
+            splits: [1.80, 4.10],
+            splitDistances: [10, 30]
+        )
+        let customSegments = SprintAnalytics.buildSegments(for: customMarksRecord)
+        #expect(customSegments.count == 3)
+        #expect(customSegments[0].rangeTitle == "0–10 м")
+        #expect(abs(customSegments[0].segmentDistance - 10) < 0.0001)
+        #expect(customSegments[1].rangeTitle == "10–30 м")
+        #expect(abs(customSegments[1].segmentDistance - 20) < 0.0001)
+        #expect(abs(customSegments[1].segmentTime - 2.30) < 0.0001)
+        #expect(customSegments[2].rangeTitle == "30–60 м")
+        #expect(abs(customSegments[2].segmentDistance - 30) < 0.0001)
+        #expect(abs(customSegments[2].segmentTime - 3.30) < 0.0001)
+
+        // Некоректні відмітки (не зростають або >= дистанції) -> автоматичний рівний поділ
+        let invalidMarksSegments = SprintAnalytics.buildSegments(
+            totalDistance: 30,
+            totalTime: 4.20,
+            splits: [1.80, 3.00],
+            splitDistances: [20, 15]
+        )
+        #expect(invalidMarksSegments.count == 3)
+        #expect(invalidMarksSegments[0].rangeTitle == "0–10 м")
+        #expect(invalidMarksSegments[1].rangeTitle == "10–20 м")
+        #expect(invalidMarksSegments[2].rangeTitle == "20–30 м")
+    }
+
+    @Test func compareComputesOverallAndPerSegmentDeltasForSameDistance() {
+        let referencePR = SprintRecord(
+            distance: 30,
+            time: 4.00,
+            splits: [1.75, 2.90],
+            splitDistances: [10, 20]
+        )
+        let currentRun = SprintRecord(
+            distance: 30,
+            time: 4.20,
+            splits: [1.85, 3.05] // рівний поділ теж дасть 10 м і 20 м
+        )
+
+        let comparison = SprintAnalytics.compare(primary: currentRun, against: referencePR)
+        #expect(comparison != nil)
+        #expect(abs((comparison?.timeDelta ?? 0) - 0.20) < 0.0001)
+        #expect(abs((comparison?.percentTimeDelta ?? 0) - 5.0) < 0.0001)
+        #expect((comparison?.speedDeltaMPS ?? 0) < 0)
+        #expect(comparison?.segmentDeltas.count == 3)
+        #expect(abs((comparison?.segmentDeltas[0].timeDelta ?? 0) - 0.10) < 0.0001)
+        #expect(abs((comparison?.segmentDeltas[1].timeDelta ?? 0) - 0.05) < 0.0001)
+        #expect(abs((comparison?.segmentDeltas[2].timeDelta ?? 0) - 0.05) < 0.0001)
+
+        let differentDistanceRun = SprintRecord(distance: 60, time: 7.50)
+        #expect(SprintAnalytics.compare(primary: currentRun, against: differentDistanceRun) == nil)
+    }
+
+    @Test func parseSplitDistanceMarksAndDraftSplitExtractionWorkWithCommasAndSpaces() {
+        let spaceSeparated = SprintAnalytics.parseSplitDistanceMarks(
+            "12,5 25",
+            expectedCount: 2,
+            totalDistance: 40
+        )
+        #expect(spaceSeparated == [12.5, 25.0])
+
+        let semicolonSeparated = SprintAnalytics.parseSplitDistanceMarks(
+            "10; 30",
+            expectedCount: 2,
+            totalDistance: 60
+        )
+        #expect(semicolonSeparated == [10.0, 30.0])
+
+        // Відмітка дорівнює загальній дистанції — некоректно
+        #expect(
+            SprintAnalytics.parseSplitDistanceMarks("10 30", expectedCount: 2, totalDistance: 30) == nil
+        )
+        // Невідповідна кількість
+        #expect(
+            SprintAnalytics.parseSplitDistanceMarks("10", expectedCount: 2, totalDistance: 30) == nil
+        )
+
+        let drafts = SprintDraftSplit.from(splits: [3.05, 1.80], splitDistances: [20, 10])
+        #expect(drafts.map(\.cumulativeTime) == [1.80, 3.05])
+        #expect(drafts.compactMap(\.distanceMark) == [10, 20])
+
+        let extracted = SprintDraftSplit.extractArrays(from: drafts)
+        #expect(extracted.splits == [1.80, 3.05])
+        #expect(extracted.splitDistances == [10, 20])
+    }
+
+    @Test func sprintRecordLightweightMigrationPreservesLegacyRunsWithNilSplitDistances() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SprintRecordMigration-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let storeURL = tempDir.appendingPathComponent("TrainingTracker.store")
+        let sprintID = UUID()
+
+        do {
+            let legacySchema = Schema(versionedSchema: LegacySprintRecordSchema.self)
+            let legacyConfig = ModelConfiguration(schema: legacySchema, url: storeURL)
+            let legacyContainer = try ModelContainer(for: legacySchema, configurations: [legacyConfig])
+            let legacyContext = legacyContainer.mainContext
+
+            let legacySprint = LegacySprintRecordSchema.SprintRecord(
+                id: sprintID,
+                distance: 30,
+                time: 4.12,
+                splits: [1.78, 2.96],
+                startType: .blocks,
+                surface: .track,
+                notes: "Старий запис без splitDistances"
+            )
+            legacyContext.insert(legacySprint)
+            try legacyContext.save()
+        }
+
+        let currentSchema = Schema([
+            WorkoutRecord.self,
+            Exercise.self,
+            JumpRecord.self,
+            Template.self,
+            SprintRecord.self,
+            AthleteProfile.self
+        ])
+        let currentConfig = ModelConfiguration(schema: currentSchema, url: storeURL)
+        let migratedContainer = try ModelContainer(for: currentSchema, configurations: [currentConfig])
+        let migratedSprints = try migratedContainer.mainContext.fetch(FetchDescriptor<SprintRecord>())
+
+        #expect(migratedSprints.count == 1)
+        let migrated = try #require(migratedSprints.first)
+        #expect(migrated.id == sprintID)
+        #expect(migrated.distance == 30)
+        #expect(abs(migrated.time - 4.12) < 0.0001)
+        #expect(migrated.splits == [1.78, 2.96])
+        #expect(migrated.splitDistances == nil)
+
+        // Автоматичний рівний поділ працює для мігрованого запису
+        let segments = SprintAnalytics.buildSegments(for: migrated)
+        #expect(segments.count == 3)
+        #expect(segments[0].rangeTitle == "0–10 м")
+    }
+}
+
+private enum LegacySprintRecordSchema: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
+    static var models: [any PersistentModel.Type] { [SprintRecord.self] }
+
+    @Model
+    final class SprintRecord {
+        var id: UUID
+        var date: Date
+        var distance: Double
+        var time: Double
+        var splits: [Double]
+        var startType: SprintStartType
+        var surface: SprintSurface
+        var notes: String?
+
+        init(
+            id: UUID = UUID(),
+            date: Date = Date(),
+            distance: Double,
+            time: Double,
+            splits: [Double] = [],
+            startType: SprintStartType = .standing,
+            surface: SprintSurface = .track,
+            notes: String? = nil
+        ) {
+            self.id = id
+            self.date = date
+            self.distance = distance
+            self.time = time
+            self.splits = splits
+            self.startType = startType
+            self.surface = surface
+            self.notes = notes
+        }
     }
 }
