@@ -4,28 +4,42 @@ struct JumpAnalytics {
     private init() {}
 
     /// Визначає особисті рекорди (PR) за ідентифікатором виду стрибка через поліморфний `JumpProtocol`:
-    /// для стрибків із `RSIMeasurableJump` порівнюється `RSI`, а для звичайних стрибків — висота (`см`).
+    /// для стрибків із `RSIMeasurableJump` пріоритетно порівнюється `RSI` (а якщо записів із часом контакту ще немає — висота `см`),
+    /// для решти стрибків — висота (`см`).
     static func personalRecordsByJumpID(
         from records: [JumpRecord],
         registeredJumps: [any JumpProtocol] = JumpRegistry.allJumps
     ) -> [String: JumpRecord] {
-        var bestRecordByID: [String: JumpRecord] = [:]
-        var bestScoreByID: [String: Double] = [:]
-
+        var groupedByID: [String: (jump: any JumpProtocol, records: [JumpRecord])] = [:]
         for record in records {
             let jump = record.jumpDefinition(in: registeredJumps)
-            guard let candidateScore = jump.primaryMetricValue(for: record) else {
-                continue
+            if groupedByID[jump.id] != nil {
+                groupedByID[jump.id]?.records.append(record)
+            } else {
+                groupedByID[jump.id] = (jump, [record])
+            }
+        }
+
+        var bestRecordByID: [String: JumpRecord] = [:]
+        for (jumpID, entry) in groupedByID {
+            let jump = entry.jump
+            let candidates = entry.records
+
+            if let rsiJump = jump as? any RSIMeasurableJump {
+                let withRSI = candidates.compactMap { record -> (JumpRecord, Double)? in
+                    guard let rsi = rsiJump.rsi(for: record) else { return nil }
+                    return (record, rsi)
+                }
+                if let bestRSIEntry = withRSI.max(by: { $0.1 < $1.1 }) {
+                    bestRecordByID[jumpID] = bestRSIEntry.0
+                    continue
+                }
             }
 
-            if let existingScore = bestScoreByID[jump.id] {
-                if candidateScore > existingScore {
-                    bestScoreByID[jump.id] = candidateScore
-                    bestRecordByID[jump.id] = record
-                }
-            } else {
-                bestScoreByID[jump.id] = candidateScore
-                bestRecordByID[jump.id] = record
+            if let bestHeightRecord = candidates
+                .filter({ $0.height > 0 })
+                .max(by: { $0.height < $1.height }) {
+                bestRecordByID[jumpID] = bestHeightRecord
             }
         }
 

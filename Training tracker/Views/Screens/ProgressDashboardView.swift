@@ -238,14 +238,14 @@ struct ProgressDashboardView: View {
                                 .foregroundStyle(.secondary)
 
                             if let record {
-                                // Перевірка за інтерфейсом: виводимо або RSI, або висоту стрибка
-                                if let rsiJump = jump as? any RSIMeasurableJump {
-                                    Text(rsiJump.formattedPrimaryMetric(for: record))
-                                        .font(.headline.monospacedDigit())
+                                Text(jump.formattedHeight(for: record))
+                                    .font(.headline.monospacedDigit())
+
+                                if let rsiJump = jump as? any RSIMeasurableJump,
+                                   let rsiValue = rsiJump.rsi(for: record) {
+                                    Text(rsiJump.formattedRSI(rsiValue))
+                                        .font(.caption.weight(.semibold).monospacedDigit())
                                         .foregroundStyle(.indigo)
-                                } else {
-                                    Text(jump.formattedPrimaryMetric(for: record))
-                                        .font(.headline.monospacedDigit())
                                 }
 
                                 if let bodyWeightKg,
@@ -456,6 +456,8 @@ struct ProgressDashboardView: View {
             }
             .pickerStyle(.segmented)
 
+            // Для всіх стрибків доступні вкладки Висота (см) і Потужність (Вт),
+            // а для тих, у кого можна обчислити RSI (RSIMeasurableJump, напр. DJ), додається нова вкладка RSI.
             Picker("Метрика", selection: $selectedJumpMetric) {
                 ForEach(availableJumpMetrics) { metric in
                     Text(metric.rawValue).tag(metric)

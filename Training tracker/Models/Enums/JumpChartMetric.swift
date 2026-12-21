@@ -2,30 +2,31 @@ import Foundation
 
 enum JumpChartMetric: String, CaseIterable, Identifiable {
     case height = "Висота (см)"
-    case rsi = "RSI"
     case peakPower = "Потужність (Вт)"
+    case rsi = "RSI"
 
     var id: String { rawValue }
 
-    /// Основна метрика графіка залежно від того, чи реалізує стрибок інтерфейс `RSIMeasurableJump`.
+    /// Базова вкладка за замовчуванням для всіх видів стрибків.
     static func primaryMetric(for jump: any JumpProtocol) -> JumpChartMetric {
-        (jump is any RSIMeasurableJump) ? .rsi : .height
+        .height
     }
 
-    /// Для стрибків із контактом на землі (`RSIMeasurableJump`) замість висоти виводиться `RSI`,
-    /// а для звичайних стрибків без попереднього приземлення — тільки `Висота (см)` (плюс потужність Sayers).
+    /// Усі види стрибків мають вкладки `Висота (см)` та `Потужність (Вт)`.
+    /// Для стрибків, які реалізують `RSIMeasurableJump` (напр. `DJ`), додається додаткова вкладка `RSI`.
     static func availableMetrics(for jump: any JumpProtocol) -> [JumpChartMetric] {
+        var metrics: [JumpChartMetric] = [.height, .peakPower]
         if jump is any RSIMeasurableJump {
-            return [.rsi, .peakPower]
+            metrics.append(.rsi)
         }
-        return [.height, .peakPower]
+        return metrics
     }
 
     static func availableMetrics(for jumpType: JumpType) -> [JumpChartMetric] {
         availableMetrics(for: JumpRegistry.jump(for: jumpType))
     }
 
-    /// Перемикає метрику на основну для обраного виду стрибка (`RSI` або `Висота (см)`), якщо поточна недоступна.
+    /// Повертає поточну вкладку, якщо вона підтримується обраним видом стрибка, інакше перемикає на `Висота (см)`.
     static func normalizedMetric(_ metric: JumpChartMetric, for jump: any JumpProtocol) -> JumpChartMetric {
         let allowed = availableMetrics(for: jump)
         return allowed.contains(metric) ? metric : primaryMetric(for: jump)

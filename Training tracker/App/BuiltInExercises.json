@@ -1,0 +1,320 @@
+[
+  {
+    "id": "builtin.back_squat",
+    "name": "Присідання зі штангою на спині",
+    "category": "Ноги та сідниці",
+    "aliases": ["присідання", "присід", "back squat", "squat"]
+  },
+  {
+    "id": "builtin.front_squat",
+    "name": "Фронтальні присідання зі штангою",
+    "category": "Ноги та сідниці",
+    "aliases": ["фронтальний присід", "front squat"]
+  },
+  {
+    "id": "builtin.bulgarian_split_squat",
+    "name": "Болгарські спліт-присідання",
+    "category": "Ноги та сідниці",
+    "aliases": ["болгарські випади", "спліт присід", "bulgarian split squat"]
+  },
+  {
+    "id": "builtin.dumbbell_lunges",
+    "name": "Випади з гантелями",
+    "category": "Ноги та сідниці",
+    "aliases": ["випади", "lunges"]
+  },
+  {
+    "id": "builtin.barbell_lunges",
+    "name": "Випади зі штангою",
+    "category": "Ноги та сідниці",
+    "aliases": ["випади", "barbell lunges"]
+  },
+  {
+    "id": "builtin.leg_press",
+    "name": "Жим ногами в тренажері",
+    "category": "Ноги та сідниці",
+    "aliases": ["жим платформи", "leg press"]
+  },
+  {
+    "id": "builtin.romanian_deadlift",
+    "name": "Румунська станова тяга",
+    "category": "Ноги та сідниці",
+    "aliases": ["румунська тяга", "румунка", "мертва тяга", "rdl"]
+  },
+  {
+    "id": "builtin.hip_thrust",
+    "name": "Підйом тазу зі штангою (сідничний місток)",
+    "category": "Ноги та сідниці",
+    "aliases": ["сідничний міст", "хіп траст", "hip thrust"]
+  },
+  {
+    "id": "builtin.box_step_up",
+    "name": "Зашагування на тумбу з обтяженням",
+    "category": "Ноги та сідниці",
+    "aliases": ["кроки на тумбу", "step up"]
+  },
+  {
+    "id": "builtin.leg_extension",
+    "name": "Розгинання ніг у тренажері",
+    "category": "Ноги та сідниці",
+    "aliases": ["квадрицепс", "leg extension"]
+  },
+  {
+    "id": "builtin.leg_curl",
+    "name": "Згинання ніг у тренажері",
+    "category": "Ноги та сідниці",
+    "aliases": ["біцепс стегна", "leg curl"]
+  },
+  {
+    "id": "builtin.standing_calf_raise",
+    "name": "Підйом на носки стоячи",
+    "category": "Ноги та сідниці",
+    "aliases": ["литки", "ікри", "calf raise"]
+  },
+  {
+    "id": "builtin.nordic_hamstring_curl",
+    "name": "Нордичні згинання ніг",
+    "category": "Ноги та сідниці",
+    "aliases": ["нордік", "nordic curl", "біцепс стегна"]
+  },
+  {
+    "id": "builtin.conventional_deadlift",
+    "name": "Класична станова тяга",
+    "category": "Спина та тяги",
+    "aliases": ["станова тяга", "тяга", "deadlift"]
+  },
+  {
+    "id": "builtin.sumo_deadlift",
+    "name": "Станова тяга сумо",
+    "category": "Спина та тяги",
+    "aliases": ["сумо", "sumo deadlift"]
+  },
+  {
+    "id": "builtin.pull_ups",
+    "name": "Підтягування прямим хватом",
+    "category": "Спина та тяги",
+    "aliases": ["підтягування", "турнік", "pull ups"]
+  },
+  {
+    "id": "builtin.chin_ups",
+    "name": "Підтягування зворотним хватом",
+    "category": "Спина та тяги",
+    "aliases": ["підтягування", "chin ups"]
+  },
+  {
+    "id": "builtin.barbell_bent_over_row",
+    "name": "Тяга штанги в нахилі",
+    "category": "Спина та тяги",
+    "aliases": ["тяга в нахилі", "barbell row"]
+  },
+  {
+    "id": "builtin.one_arm_dumbbell_row",
+    "name": "Тяга гантелі однією рукою в нахилі",
+    "category": "Спина та тяги",
+    "aliases": ["тяга гантелі", "dumbbell row"]
+  },
+  {
+    "id": "builtin.lat_pulldown",
+    "name": "Вертикальна тяга верхнього блоку",
+    "category": "Спина та тяги",
+    "aliases": ["верхній блок", "тяга блоку до грудей", "lat pulldown"]
+  },
+  {
+    "id": "builtin.seated_cable_row",
+    "name": "Горизонтальна тяга нижнього блоку",
+    "category": "Спина та тяги",
+    "aliases": ["нижній блок", "горизонтальна тяга", "seated row"]
+  },
+  {
+    "id": "builtin.good_morning",
+    "name": "Нахили зі штангою на плечах (Good Morning)",
+    "category": "Спина та тяги",
+    "aliases": ["гуд морнінг", "нахили зі штангою"]
+  },
+  {
+    "id": "builtin.back_extension",
+    "name": "Гіперекстензія",
+    "category": "Спина та тяги",
+    "aliases": ["розгинання спини", "hyperextension"]
+  },
+  {
+    "id": "builtin.barbell_bench_press",
+    "name": "Жим штанги лежачи",
+    "category": "Груди та плечі",
+    "aliases": ["жим лежачи", "жим", "bench press"]
+  },
+  {
+    "id": "builtin.dumbbell_bench_press",
+    "name": "Жим гантелей лежачи",
+    "category": "Груди та плечі",
+    "aliases": ["жим гантелей", "dumbbell press"]
+  },
+  {
+    "id": "builtin.incline_barbell_press",
+    "name": "Жим штанги на похилій лаві",
+    "category": "Груди та плечі",
+    "aliases": ["жим під кутом", "похилий жим", "incline bench"]
+  },
+  {
+    "id": "builtin.incline_dumbbell_press",
+    "name": "Жим гантелей на похилій лаві",
+    "category": "Груди та плечі",
+    "aliases": ["жим гантелей під кутом", "incline dumbbell"]
+  },
+  {
+    "id": "builtin.parallel_bar_dips",
+    "name": "Віджимання на брусах",
+    "category": "Груди та плечі",
+    "aliases": ["бруси", "dips"]
+  },
+  {
+    "id": "builtin.push_ups",
+    "name": "Віджимання від підлоги",
+    "category": "Груди та плечі",
+    "aliases": ["віджимання", "push ups"]
+  },
+  {
+    "id": "builtin.overhead_press",
+    "name": "Армійський жим штанги стоячи",
+    "category": "Груди та плечі",
+    "aliases": ["жим стоячи", "армійський жим", "ohp", "overhead press"]
+  },
+  {
+    "id": "builtin.seated_dumbbell_shoulder_press",
+    "name": "Жим гантелей сидячи",
+    "category": "Груди та плечі",
+    "aliases": ["жим на плечі", "shoulder press"]
+  },
+  {
+    "id": "builtin.lateral_raises",
+    "name": "Махи гантелями в сторони",
+    "category": "Груди та плечі",
+    "aliases": ["середня дельта", "розведення в сторони", "lateral raise"]
+  },
+  {
+    "id": "builtin.rear_delt_fly",
+    "name": "Розведення гантелей у нахилі",
+    "category": "Груди та плечі",
+    "aliases": ["задня дельта", "rear delt"]
+  },
+  {
+    "id": "builtin.power_clean",
+    "name": "Взяття штанги на груди",
+    "category": "Вибухова сила та СФП",
+    "aliases": ["взяття на груди", "клін", "power clean"]
+  },
+  {
+    "id": "builtin.hang_power_clean",
+    "name": "Взяття штанги на груди з вису",
+    "category": "Вибухова сила та СФП",
+    "aliases": ["взяття з вису", "hang clean"]
+  },
+  {
+    "id": "builtin.push_press",
+    "name": "Швунг жимовий",
+    "category": "Вибухова сила та СФП",
+    "aliases": ["поштовх штанги", "швунг", "push press"]
+  },
+  {
+    "id": "builtin.hang_snatch",
+    "name": "Ривок штанги з вису",
+    "category": "Вибухова сила та СФП",
+    "aliases": ["ривок", "hang snatch", "snatch"]
+  },
+  {
+    "id": "builtin.barbell_jump_squat",
+    "name": "Вистрибування зі штангою",
+    "category": "Вибухова сила та СФП",
+    "aliases": ["стрибки зі штангою", "jump squat"]
+  },
+  {
+    "id": "builtin.half_squat_jumps",
+    "name": "Вистрибування з напівприсіду",
+    "category": "Вибухова сила та СФП",
+    "aliases": ["вистрибування", "пліометрика"]
+  },
+  {
+    "id": "builtin.sled_push",
+    "name": "Штовхання саней",
+    "category": "Вибухова сила та СФП",
+    "aliases": ["сани", "sled push", "prowler"]
+  },
+  {
+    "id": "builtin.sled_pull",
+    "name": "Тяга саней у спринті",
+    "category": "Вибухова сила та СФП",
+    "aliases": ["тяга саней", "sled pull", "біг з санями"]
+  },
+  {
+    "id": "builtin.resisted_high_knees",
+    "name": "Високе піднімання стегна з опором",
+    "category": "Вибухова сила та СФП",
+    "aliases": ["сбу", "біг з гумою", "high knees"]
+  },
+  {
+    "id": "builtin.medball_throw",
+    "name": "Кидок медболу",
+    "category": "Вибухова сила та СФП",
+    "aliases": ["медбол", "набивний м'яч", "medball"]
+  },
+  {
+    "id": "builtin.hurdle_hops",
+    "name": "Стрибки через бар'єри",
+    "category": "Вибухова сила та СФП",
+    "aliases": ["бар'єри", "пліометрика", "hurdle hops"]
+  },
+  {
+    "id": "builtin.barbell_bicep_curl",
+    "name": "Підйом штанги на біцепс",
+    "category": "Руки та кор",
+    "aliases": ["біцепс", "згинання рук зі штангою", "bicep curl"]
+  },
+  {
+    "id": "builtin.hammer_curl",
+    "name": "Молоткові згинання рук з гантелями",
+    "category": "Руки та кор",
+    "aliases": ["молотки", "біцепс", "hammer curl"]
+  },
+  {
+    "id": "builtin.skull_crushers",
+    "name": "Французький жим лежачи",
+    "category": "Руки та кор",
+    "aliases": ["трицепс", "французький жим", "skull crusher"]
+  },
+  {
+    "id": "builtin.tricep_pushdown",
+    "name": "Розгинання рук на верхньому блоці",
+    "category": "Руки та кор",
+    "aliases": ["трицепс на блоці", "канат", "pushdown"]
+  },
+  {
+    "id": "builtin.plank",
+    "name": "Планка",
+    "category": "Руки та кор",
+    "aliases": ["кор", "прес", "plank"]
+  },
+  {
+    "id": "builtin.side_plank",
+    "name": "Бічна планка",
+    "category": "Руки та кор",
+    "aliases": ["бокова планка", "косі м'язи", "side plank"]
+  },
+  {
+    "id": "builtin.hanging_leg_raise",
+    "name": "Підйом ніг у висі",
+    "category": "Руки та кор",
+    "aliases": ["прес на турніку", "підйом ніг", "leg raise"]
+  },
+  {
+    "id": "builtin.ab_wheel_rollout",
+    "name": "Ролик для пресу",
+    "category": "Руки та кор",
+    "aliases": ["колесо для пресу", "ab wheel"]
+  },
+  {
+    "id": "builtin.crunches",
+    "name": "Скручування на прес",
+    "category": "Руки та кор",
+    "aliases": ["прес", "скручування", "crunches"]
+  }
+]

@@ -222,14 +222,14 @@ struct AddJumpRecordView: View {
                         }
 
                         if let pr {
-                            // Перевірка за інтерфейсом: виводимо або RSI, або висоту стрибка
-                            if let rsiJump = jump as? any RSIMeasurableJump {
-                                Text(rsiJump.formattedPrimaryMetric(for: pr))
-                                    .font(.headline.monospacedDigit())
+                            Text(jump.formattedHeight(for: pr))
+                                .font(.headline.monospacedDigit())
+
+                            if let rsiJump = jump as? any RSIMeasurableJump,
+                               let rsiValue = rsiJump.rsi(for: pr) {
+                                Text(rsiJump.formattedRSI(rsiValue))
+                                    .font(.caption.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(.indigo)
-                            } else {
-                                Text(jump.formattedPrimaryMetric(for: pr))
-                                    .font(.headline.monospacedDigit())
                             }
 
                             if let bodyWeightKg,
@@ -323,7 +323,7 @@ struct AddJumpRecordView: View {
                         .font(.subheadline.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.indigo)
                 } else {
-                    Text("Вкажіть час контакту із землею вище для розрахунку RSI.")
+                    Text("Вкажіть час контакту із землею вище, щоб додатково обчислити RSI.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -379,30 +379,24 @@ struct AddJumpRecordView: View {
             .textFieldStyle(.roundedBorder)
 
         if let flight = parsedFlightTimeInput, let heightCm = previewFlightHeightCm {
-            HStack {
-                // Перевірка за інтерфейсом: виводимо або розрахований RSI, або висоту стрибка
-                if let rsiJump = jump as? any RSIMeasurableJump {
-                    VStack(alignment: .leading, spacing: 2) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(String(format: "Розрахована висота: %.1f см", heightCm))
+                        .font(.subheadline.weight(.semibold))
+                    Text("h = (9.81 × \(flight, specifier: "%.3f")²) / 8")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+
+                    if let rsiJump = jump as? any RSIMeasurableJump {
                         if let rsiValue = rsiJump.calculateRSI(heightCm: heightCm, contactTime: parsedContactTimeInput) {
                             Text("Розрахований індекс: \(rsiJump.formattedRSI(rsiValue))")
-                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                .font(.caption.weight(.semibold).monospacedDigit())
                                 .foregroundStyle(.indigo)
                         } else {
-                            Text("Вкажіть час контакту вище для розрахунку RSI")
-                                .font(.caption.weight(.medium))
-                                .foregroundStyle(.orange)
+                            Text("Додайте час контакту вище для розрахунку RSI")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                         }
-                        Text("Політ: \(flight, specifier: "%.3f") с")
-                            .font(.caption2.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(String(format: "Розрахована висота: %.1f см", heightCm))
-                            .font(.subheadline.weight(.semibold))
-                        Text("h = (9.81 × \(flight, specifier: "%.3f")²) / 8")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
                     }
                 }
 
@@ -456,20 +450,23 @@ struct AddJumpRecordView: View {
                             }
                         }
 
-                        HStack {
+                        HStack(spacing: 8) {
                             Text(jump.title)
                                 .font(.subheadline.weight(.medium))
                             Spacer()
 
-                            // Перевірка за інтерфейсом: для стрибків із контактом виводимо RSI, для звичайних — висоту
-                            if let rsiJump = jump as? any RSIMeasurableJump {
-                                Text(rsiJump.formattedPrimaryMetric(for: jumpRecord))
-                                    .font(.headline.monospacedDigit())
+                            if let rsiJump = jump as? any RSIMeasurableJump,
+                               let rsiValue = rsiJump.rsi(for: jumpRecord) {
+                                Text(rsiJump.formattedRSI(rsiValue))
+                                    .font(.caption.weight(.semibold).monospacedDigit())
                                     .foregroundStyle(.indigo)
-                            } else {
-                                Text(jump.formattedPrimaryMetric(for: jumpRecord))
-                                    .font(.headline.monospacedDigit())
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Color.indigo.opacity(0.12), in: Capsule())
                             }
+
+                            Text(jump.formattedHeight(for: jumpRecord))
+                                .font(.headline.monospacedDigit())
                         }
 
                         HStack(spacing: 12) {
@@ -587,11 +584,6 @@ struct AddJumpRecordView: View {
         if let groundJump = jump as? any GroundContactJump {
             let trimmedContact = contactTimeInput.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmedContact.isEmpty {
-                if jump is any RSIMeasurableJump {
-                    errorMessage = "Введіть час контакту із землею (більше 0 с) для розрахунку RSI."
-                    showError = true
-                    return false
-                }
                 parsedContact = nil
             } else if let value = SprintStopwatch.parseDecimal(trimmedContact),
                       groundJump.isValidContactTime(value) {

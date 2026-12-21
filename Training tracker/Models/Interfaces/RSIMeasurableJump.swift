@@ -34,9 +34,10 @@ extension RSIMeasurableJump {
     }
 
     func formattedPrimaryMetric(for record: JumpRecord) -> String {
+        let heightString = formattedHeight(for: record)
         guard let rsiValue = rsi(for: record) else {
-            return "RSI —"
+            return heightString
         }
-        return formattedRSI(rsiValue)
+        return "\(heightString) • \(formattedRSI(rsiValue))"
     }
 }

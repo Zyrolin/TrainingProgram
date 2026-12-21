@@ -35,7 +35,7 @@ struct JumpTests {
         #expect(convenienceCMJ.rsi == nil)
     }
 
-    @Test func jumpInterfacesSeparateGroundContactAndNonContactJumps() {
+    @Test func jumpInterfacesIncludeHeightPowerAndOptionalRSIForGroundContactJumps() {
         let sj: any JumpProtocol = SquatJump()
         let cmj: any JumpProtocol = CountermovementJump()
         let box: any JumpProtocol = BoxJump()
@@ -51,13 +51,15 @@ struct JumpTests {
         #expect(JumpRegistry.rsiJump(from: box) == nil)
         #expect(JumpRegistry.rsiJump(from: dj) != nil)
 
-        // Перевірка взаємовиключного форматування основного показника: або RSI, або висота (см)
+        // Для DJ доступні і висота (см), і потужність (Вт), і RSI
         let djRecord = JumpRecord(height: 45.0, jump: dj, contactTime: 0.20)
         let djWithoutContact = JumpRecord(height: 45.0, type: .dropJump, contactTime: nil)
         let cmjRecord = JumpRecord(height: 48.4, jump: cmj)
 
-        #expect(djRecord.formattedPrimaryResult == "RSI 2.25")
-        #expect(djWithoutContact.formattedPrimaryResult == "RSI —")
+        #expect(dj.formattedHeight(for: djRecord) == "45.0 см")
+        #expect(djRecord.formattedPrimaryResult == "45.0 см • RSI 2.25")
+        #expect(djWithoutContact.formattedPrimaryResult == "45.0 см")
+        #expect(djRecord.peakPowerWatts(bodyWeightKg: 75) != nil)
         #expect(cmjRecord.formattedPrimaryResult == "48.4 см")
 
         // Зміна виду стрибка з DJ на CMJ очищує contactTime
@@ -66,16 +68,19 @@ struct JumpTests {
         #expect(djRecord.formattedPrimaryResult == "45.0 см")
     }
 
-    @Test func chartMetricsSwitchBetweenRSIAndHeightBasedOnJumpInterface() {
+    @Test func chartMetricsKeepHeightAndPowerAndAddRSITabForRSIMeasurableJumps() {
         let dj = DropJump()
         let cmj = CountermovementJump()
         let sj = SquatJump()
         let box = BoxJump()
 
-        #expect(JumpChartMetric.availableMetrics(for: dj) == [.rsi, .peakPower])
-        #expect(JumpChartMetric.normalizedMetric(.height, for: dj) == .rsi)
+        // Для DJ є і Висота (см), і Потужність (Вт), і додаткова вкладка RSI
+        #expect(JumpChartMetric.availableMetrics(for: dj) == [.height, .peakPower, .rsi])
+        #expect(JumpChartMetric.normalizedMetric(.height, for: dj) == .height)
         #expect(JumpChartMetric.normalizedMetric(.peakPower, for: dj) == .peakPower)
+        #expect(JumpChartMetric.normalizedMetric(.rsi, for: dj) == .rsi)
 
+        // Для стрибків без розрахунку RSI — тільки Висота (см) і Потужність (Вт)
         for nonContactJump: any JumpProtocol in [sj, cmj, box] {
             #expect(JumpChartMetric.availableMetrics(for: nonContactJump) == [.height, .peakPower])
             #expect(JumpChartMetric.normalizedMetric(.rsi, for: nonContactJump) == .height)
@@ -94,11 +99,14 @@ struct JumpTests {
         // 60.7 * 45 + 45.3 * 75 - 2055 = 2731.5 + 3397.5 - 2055 = 4074.0
         #expect(abs((cmj.peakPowerWatts(bodyWeightKg: 75) ?? 0) - 4074.0) < 0.01)
 
+        let dj = JumpRecord(height: 45, jump: DropJump(), contactTime: 0.18)
+        #expect(abs((dj.peakPowerWatts(bodyWeightKg: 75) ?? 0) - 4074.0) < 0.01)
+
         #expect(cmj.peakPowerWatts(bodyWeightKg: 0) == nil)
         #expect(JumpRecord(height: 0, jump: CountermovementJump()).peakPowerWatts(bodyWeightKg: 75) == nil)
     }
 
-    @Test func personalRecordsPickHighestHeightForStandardJumpsAndHighestRSIForGroundContactJumps() {
+    @Test func personalRecordsPickHighestHeightForStandardJumpsAndHighestRSIWithHeightFallbackForGroundContactJumps() {
         let lowerHeightBetterRSI = JumpRecord(height: 40, jump: DropJump(), contactTime: 0.16) // RSI = 2.50
         let higherHeightLowerRSI = JumpRecord(height: 44, jump: DropJump(), contactTime: 0.25) // RSI = 1.76
 
@@ -118,6 +126,12 @@ struct JumpTests {
         #expect(prs[.boxJump]?.height == 60)
         #expect(prs[.dropJump]?.id == lowerHeightBetterRSI.id)
         #expect(abs((prs[.dropJump]?.rsi ?? 0) - 2.50) < 0.0001)
+
+        // Якщо DJ збережено без часу контакту, PR все одно визначається за висотою
+        let djWithoutContact1 = JumpRecord(height: 41, jump: DropJump(), contactTime: nil)
+        let djWithoutContact2 = JumpRecord(height: 46, jump: DropJump(), contactTime: nil)
+        let fallbackPRs = JumpAnalytics.personalRecordsByType(from: [djWithoutContact1, djWithoutContact2])
+        #expect(fallbackPRs[.dropJump]?.id == djWithoutContact2.id)
     }
 
     @Test func customJumpTypesCanBeAddedViaProtocolsWithoutChangingAnalyticsOrChartLogic() {
@@ -130,9 +144,9 @@ struct JumpTests {
         let sl1 = JumpRecord(height: 28, jump: singleLeg)
         let sl2 = JumpRecord(height: 31.5, jump: singleLeg)
 
-        #expect(JumpChartMetric.availableMetrics(for: pogo) == [.rsi, .peakPower])
+        #expect(JumpChartMetric.availableMetrics(for: pogo) == [.height, .peakPower, .rsi])
         #expect(JumpChartMetric.availableMetrics(for: singleLeg) == [.height, .peakPower])
-        #expect(pogo.formattedPrimaryMetric(for: pogo2) == "RSI 2.20")
+        #expect(pogo.formattedPrimaryMetric(for: pogo2) == "33.0 см • RSI 2.20")
         #expect(singleLeg.formattedPrimaryMetric(for: sl2) == "31.5 см")
 
         let prs = JumpAnalytics.personalRecordsByJumpID(
@@ -279,7 +293,7 @@ struct JumpTests {
 
         let migratedDJ = try #require(migratedJumps.first(where: { $0.id == legacyDJID }))
         #expect(migratedDJ.jumpDefinition is any RSIMeasurableJump)
-        #expect(migratedDJ.formattedPrimaryResult == "RSI 2.00")
+        #expect(migratedDJ.formattedPrimaryResult == "42.0 см • RSI 2.00")
     }
 }
 

@@ -27,8 +27,10 @@ protocol JumpProtocol {
     /// Оцінка пікової потужності (Вт) за формулою Sayers для заданої висоти (см) та ваги тіла (кг).
     func peakPowerWatts(heightCm: Double, bodyWeightKg: Double) -> Double?
 
-    /// Основне числове значення результату запису для порівняння PR
-    /// (для звичайних стрибків — висота в см; для реактивних `RSIMeasurableJump` — `RSI`).
+    /// Відформатована висота стрибка (`см`) для виводу в інтерфейсі.
+    func formattedHeight(for record: JumpRecord) -> String
+
+    /// Основне числове значення результату запису для порівняння PR.
     func primaryMetricValue(for record: JumpRecord) -> Double?
 
     /// Відформатований рядок основного результату запису для виводу на екран.
@@ -48,15 +50,17 @@ extension JumpProtocol {
         false
     }
 
+    func formattedHeight(for record: JumpRecord) -> String {
+        guard record.height > 0 else { return "—" }
+        return String(format: "%.1f см", record.height)
+    }
+
     func primaryMetricValue(for record: JumpRecord) -> Double? {
         guard record.height > 0 else { return nil }
         return record.height
     }
 
     func formattedPrimaryMetric(for record: JumpRecord) -> String {
-        guard let heightValue = primaryMetricValue(for: record) else {
-            return "—"
-        }
-        return String(format: "%.1f см", heightValue)
+        formattedHeight(for: record)
     }
 }

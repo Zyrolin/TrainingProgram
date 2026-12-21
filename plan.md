@@ -24,14 +24,14 @@
 
 ### Етап 3.3. Виправлення UX тренувань, база вправ та поліморфна архітектура стрибків і `RSI` (Завершено)
 - [x] **Виправити накладання кнопок при додаванні вправ:** усунено налізання кнопок та `Stepper`-ів одна на одну в `AddWorkoutView`, `DraftExerciseEditorRow`, `ExerciseBuilderSectionContent`, `AddTemplateView`, `EditWorkoutView` та `EditTemplateView`.
-- [x] **Вбудована офлайн-база базових вправ:** додано вбудований у бандл довідник базових силових та легкоатлетичних вправ українською мовою (`ExerciseCatalog`, `CatalogExerciseItem`, `ExerciseCategory`, `ExerciseCatalogPickerView`) і локальну модель власних вправ `CustomExercise` у SwiftData (`cloudKitDatabase: .none`), покрито юніт-тестами у `WorkoutTests` та `Training_trackerTests`.
+- [x] **Вбудована офлайн-база базових вправ:** винесено 53 базові силові та легкоатлетичні вправи у вшитий JSON-ресурс бандла `App/BuiltInExercises.json` (`ExerciseCatalog`, `CatalogExerciseItem`, `ExerciseCategory`, `ExerciseCatalogPickerView`) та додано локальну модель власних вправ `CustomExercise` у SwiftData (`cloudKitDatabase: .none`), покрито юніт-тестами у `WorkoutTests` та `Training_trackerTests`.
 - [x] **Реалізувати розширювану протокольно-орієнтовану архітектуру всіх типів стрибків (`Models/Interfaces/`, `Models/Jumps/`):**
   - додано базовий інтерфейс `JumpProtocol` у `Models/Interfaces/`, окремі структури видів стрибків у `Models/Jumps/` (`SquatJump`, `CountermovementJump`, `BoxJump`, `DropJump`) та єдиний реєстр `JumpRegistry` у `Services/`, через який (`any JumpProtocol`) працює весь UI й аналітика;
   - збережено повну сумісність легкої міграції SwiftData у `JumpRecord` (`typeIdentifier: String? = nil` із fallback на `type.rawValue`).
 - [x] **Переробити реалізацію та відображення `RSI` у стрибках через інтерфейси контакту із землею (`Models/Interfaces/`):**
   - додано інтерфейси `GroundContactJump` та `RSIMeasurableJump` (`DropJump` підписаний під них);
-  - переведено `AddJumpRecordView`, `EditJumpRecordView`, `JumpVideoMeasurementSection`, `ProgressDashboardView`, `JumpAnalytics` та `JumpChartMetric` на перевірку за інтерфейсом (`as? any RSIMeasurableJump` / `is any GroundContactJump`), щоб для стрибків із приземленням/затримкою на землі виводити на екран **`RSI`** замість висоти (в історії, `PR` та аналітиці), а для звичайних стрибків (`SJ`, `CMJ`, `Box`) — **тільки висоту стрибка (`см`)**;
-  - покрито юніт-тестами у `JumpTests.swift` (`35/35 passed`, включно з тестом додавання нових видів стрибків і легкої міграції `JumpRecord`) та перевірено запуск на симуляторі.
+  - для всіх стрибків збережено відображення та вкладки `Висота (см)` і `Потужність (Вт)`, а для стрибків, які реалізують `RSIMeasurableJump` (напр. `DJ`), додатково додається вкладка `RSI` у `ProgressDashboardView` та показ `RSI` поруч із висотою й потужністю у картках `PR`, замірах та історії;
+  - покрито юніт-тестами у `JumpTests.swift` (`35/35 passed`) та перевірено запуск на симуляторі.
 
 ### Етап 3.4. Спільний таймер та покадровий відеоаналіз для спринтів
 - [ ] **Уніфікувати ручний таймер для стрибків і спринтів:** винести логіку вимірювання часу інтервалу (час польоту «Відрив → Приземлення» у стрибках та час забігу «Старт → Спліт → Стоп» у спринтах) у спільний сервіс/метод на базі `SprintStopwatch`, прибравши дублювання `CFAbsoluteTimeGetCurrent()` з `AddJumpRecordView`.

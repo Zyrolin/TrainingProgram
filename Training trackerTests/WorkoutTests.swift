@@ -216,12 +216,20 @@ struct WorkoutTests {
         #expect(WorkoutChartMetric.allCases.count == 2)
     }
 
-    @Test func offlineBuiltInCatalogHasUniqueExercisesAcrossAllCategoriesWithoutSeedingIntoSwiftData() throws {
+    @Test func offlineBuiltInCatalogLoadsFromBundledJSONWithUniqueExercisesAcrossAllCategories() throws {
         let container = try makeInMemoryContainer()
         let context = container.mainContext
 
-        // Вбудована база одразу доступна офлайн без запису в SwiftData
-        #expect(!ExerciseCatalog.builtInExercises.isEmpty)
+        let appBundle = Bundle(for: WorkoutRecord.self)
+        let jsonURL = try #require(
+            appBundle.url(forResource: ExerciseCatalog.builtInResourceName, withExtension: "json")
+        )
+        let reloadedFromBundle = ExerciseCatalog.loadBuiltInExercises(from: appBundle)
+        #expect(FileManager.default.fileExists(atPath: jsonURL.path))
+        #expect(reloadedFromBundle.count == 53)
+        #expect(ExerciseCatalog.builtInExercises == reloadedFromBundle)
+        #expect(ExerciseCatalog.builtInExercises.allSatisfy { !$0.isCustom && $0.customExerciseID == nil })
+
         for category in ExerciseCategory.allCases {
             #expect(ExerciseCatalog.builtInExercises.contains(where: { $0.category == category }))
         }

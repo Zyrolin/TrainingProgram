@@ -198,33 +198,29 @@ struct JumpVideoMeasurementSection: View {
                         Text(String(format: "%.3f с", flight))
                             .font(.headline.monospacedDigit())
                     }
+
                     Spacer()
 
-                    // Перевірка за інтерфейсом: для стрибків із контактом на землі виводимо RSI замість висоти
-                    if let rsiJump = selectedJump as? any RSIMeasurableJump {
-                        VStack(alignment: .trailing, spacing: 2) {
+                    if let rsiJump = selectedJump as? any RSIMeasurableJump,
+                       let rsiValue = rsiJump.calculateRSI(heightCm: heightCm, contactTime: contactTimeSeconds) {
+                        VStack(alignment: .center, spacing: 2) {
                             Text("Розрахований RSI")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                            if let rsiValue = rsiJump.calculateRSI(heightCm: heightCm, contactTime: contactTimeSeconds) {
-                                Text(rsiJump.formattedRSI(rsiValue))
-                                    .font(.headline.monospacedDigit())
-                                    .foregroundStyle(.indigo)
-                            } else {
-                                Text("Вкажіть час контакту")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.orange)
-                            }
-                        }
-                    } else {
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text("Розрахована висота")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text(String(format: "%.1f см", heightCm))
+                            Text(rsiJump.formattedRSI(rsiValue))
                                 .font(.headline.monospacedDigit())
-                                .foregroundStyle(.blue)
+                                .foregroundStyle(.indigo)
                         }
+                        Spacer()
+                    }
+
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text("Розрахована висота")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(String(format: "%.1f см", heightCm))
+                            .font(.headline.monospacedDigit())
+                            .foregroundStyle(.blue)
                     }
                 }
 

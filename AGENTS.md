@@ -12,9 +12,9 @@
 
 - **Стек:** iOS (`17.0+`), **SwiftUI**, **SwiftData**, **Swift Charts**, **AVFoundation**, **PhotosUI**, **Swift Testing** (`Training trackerTests`).
 - **Info.plist:** `GENERATE_INFOPLIST_FILE = YES`. Ключі приватності (`NS*UsageDescription`) додавати через Xcode build settings, не створювати ручний `Info.plist`.
-- **Синхронізовані групи:** проєкт використовує `PBXFileSystemSynchronizedRootGroup` — будь-який новий `.swift` файл у `Training tracker/` компілюється автоматично.
+- **Синхронізовані групи:** проєкт використовує `PBXFileSystemSynchronizedRootGroup` — будь-який новий `.swift` файл або ресурс бандла (як-от `.json`) у `Training tracker/` додається до збірки автоматично.
 - **Структура папок (`Training tracker/`):** дотримуватися принципу «один тип — один файл» і розкладати файли строго за призначенням:
-  - `App/` — точка входу (`Training_trackerApp.swift`) та `Assets.xcassets`.
+  - `App/` — точка входу (`Training_trackerApp.swift`), `Assets.xcassets` та офлайн JSON-ресурси бандла (`BuiltInExercises.json`).
   - `Models/Entities/` — `@Model`-класи SwiftData (`WorkoutRecord`, `Exercise`, `Template`, `JumpRecord`, `SprintRecord`, `AthleteProfile`, `CustomExercise`).
   - `Models/Enums/` — усі `enum` проєкту (`ExerciseCategory`, `JumpType`, `JumpMeasurementMode`, `JumpChartMetric`, `EURInterpretationLevel`, `SprintStartType`, `SprintSurface`, `SprintStopwatchState`, `SprintAudioPhase`, `SprintChartMetric`, `WorkoutChartMetric`, `ProgressPeriod`, `CNSReadinessLevel`, `BodyWeightSaveOutcome`).
   - `Models/Interfaces/` — протоколи (інтерфейси) доменних моделей (`JumpProtocol`, `GroundContactJump`, `RSIMeasurableJump`).
@@ -32,7 +32,7 @@
 - **Реєстрація моделей:** кожну нову `@Model` додавати в `.modelContainer(for: [...])` у `Training_trackerApp.swift` та в `#Preview`.
 - **Клонування вправ із шаблонів:** при створенні `WorkoutRecord` із `Template` створювати нові екземпляри `Exercise`, щоб видалення тренування не видаляло вправи шаблону.
 - **Явне збереження:** викликати `try? modelContext.save()` після вставки, редагування та видалення.
-- **Офлайн-only:** жодних мережевих запитів, серверних БД, акаунтів чи `CloudKit`/iCloud-синхронізації. Вбудована база базових вправ вшивається в бандл застосунку (доступна одразу після встановлення без інтернету), а власні вправи користувача та всі інші дані зберігаються лише локально в SwiftData на пристрої. Бекап — тільки через локальні файли (JSON/CSV).
+- **Офлайн-only:** жодних мережевих запитів, серверних БД, акаунтів чи `CloudKit`/iCloud-синхронізації. Вбудована база базових вправ зберігається у JSON-ресурсі бандла (`App/BuiltInExercises.json`, доступна одразу після встановлення без інтернету), а власні вправи користувача та всі інші дані зберігаються лише локально в SwiftData на пристрої. Бекап — тільки через локальні файли (JSON/CSV).
 
 ## 3. Swift Concurrency та компілятор
 

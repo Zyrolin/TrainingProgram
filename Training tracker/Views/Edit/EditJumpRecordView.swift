@@ -85,21 +85,14 @@ struct EditJumpRecordView: View {
                         }
                     }
 
-                    // Перевірка за інтерфейсом: виводимо або RSI, або висоту стрибка
-                    if let rsiJump = selectedJump as? any RSIMeasurableJump {
-                        if let height = SprintStopwatch.parseDecimal(heightText),
-                           let contact = SprintStopwatch.parseDecimal(contactTimeText),
-                           let rsiValue = rsiJump.calculateRSI(heightCm: height, contactTime: contact) {
-                            LabeledContent("Індекс реактивної сили (RSI)") {
-                                Text(rsiJump.formattedRSI(rsiValue))
-                                    .font(.headline.monospacedDigit())
-                                    .foregroundStyle(.indigo)
-                            }
-                        }
-                    } else if let height = SprintStopwatch.parseDecimal(heightText), height > 0 {
-                        LabeledContent("Результат стрибка") {
-                            Text(String(format: "%.1f см", height))
+                    if let rsiJump = selectedJump as? any RSIMeasurableJump,
+                       let height = SprintStopwatch.parseDecimal(heightText),
+                       let contact = SprintStopwatch.parseDecimal(contactTimeText),
+                       let rsiValue = rsiJump.calculateRSI(heightCm: height, contactTime: contact) {
+                        LabeledContent("Індекс реактивної сили (RSI)") {
+                            Text(rsiJump.formattedRSI(rsiValue))
                                 .font(.headline.monospacedDigit())
+                                .foregroundStyle(.indigo)
                         }
                     }
                 }
@@ -177,11 +170,6 @@ struct EditJumpRecordView: View {
         if let groundJump = jump as? any GroundContactJump {
             let trimmedContact = contactTimeText.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmedContact.isEmpty {
-                if jump is any RSIMeasurableJump {
-                    errorMessage = "Введіть час контакту із землею (більше 0 с) для розрахунку RSI."
-                    showError = true
-                    return
-                }
                 parsedContact = nil
             } else if let value = SprintStopwatch.parseDecimal(trimmedContact),
                       groundJump.isValidContactTime(value) {
