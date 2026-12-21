@@ -8,6 +8,7 @@ struct EditTemplateView: View {
 
     @Query(sort: \WorkoutRecord.date, order: .reverse) private var workouts: [WorkoutRecord]
     @Query(sort: \Template.name, order: .forward) private var templates: [Template]
+    @Query(sort: \CustomExercise.name, order: .forward) private var customExercises: [CustomExercise]
 
     let template: Template
     var onTemplateDeleted: (() -> Void)?
@@ -30,60 +31,26 @@ struct EditTemplateView: View {
         _draftExercises = State(initialValue: WorkoutDraftExercise.from(template: template))
     }
 
-    private var suggestedExerciseNames: [String] {
-        WorkoutAnalytics.uniqueExerciseNames(from: workouts, templates: templates)
-    }
-
     var body: some View {
         NavigationStack {
             Form {
                 Section("Назва шаблону") {
                     TextField("Наприклад: Вибухова сила / Ноги", text: $templateName)
+                        .frame(minHeight: 36)
                 }
 
                 Section("Додати вправу до шаблону") {
-                    TextField("Назва вправи (напр. Присідання)", text: $newExerciseName)
-
-                    if !suggestedExerciseNames.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                ForEach(suggestedExerciseNames, id: \.self) { suggestion in
-                                    Button {
-                                        newExerciseName = suggestion
-                                    } label: {
-                                        Text(suggestion)
-                                            .font(.caption.weight(.medium))
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 5)
-                                            .background(Color(.secondarySystemFill), in: Capsule())
-                                            .foregroundStyle(.primary)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-
-                    HStack {
-                        Text("Вага (кг)")
-                        Spacer()
-                        TextField("0", text: $newExerciseWeight)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 90)
-                    }
-
-                    Stepper("Підходи: \(newExerciseSets)", value: $newExerciseSets, in: 1...30)
-                    Stepper("Повторення: \(newExerciseReps)", value: $newExerciseReps, in: 1...200)
-
-                    Button {
-                        addNewDraftExercise()
-                    } label: {
-                        Label("Додати вправу", systemImage: "plus.circle.fill")
-                    }
-                    .disabled(newExerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    ExerciseBuilderSectionContent(
+                        exerciseName: $newExerciseName,
+                        weightInput: $newExerciseWeight,
+                        sets: $newExerciseSets,
+                        reps: $newExerciseReps,
+                        workouts: workouts,
+                        templates: templates,
+                        customExercises: customExercises,
+                        addButtonTitle: "Додати вправу",
+                        onAddExercise: { addNewDraftExercise() }
+                    )
                 }
 
                 Section("Вправи в шаблоні (\(draftExercises.count))") {
@@ -91,9 +58,15 @@ struct EditTemplateView: View {
                         Text("У шаблоні поки немає вправ.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .padding(.vertical, 4)
                     } else {
                         ForEach($draftExercises) { $draft in
-                            DraftExerciseEditorRow(draft: $draft)
+                            let targetID = draft.id
+                            DraftExerciseEditorRow(draft: $draft) {
+                                withAnimation {
+                                    draftExercises.removeAll { $0.id == targetID }
+                                }
+                            }
                         }
                         .onDelete { offsets in
                             draftExercises.remove(atOffsets: offsets)
@@ -106,7 +79,11 @@ struct EditTemplateView: View {
                         deleteTemplate()
                     } label: {
                         Label("Видалити шаблон", systemImage: "trash")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(minHeight: 36)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.borderless)
                 }
             }
             .navigationTitle("Редагувати шаблон")
@@ -135,6 +112,8 @@ struct EditTemplateView: View {
 
     @discardableResult
     private func addNewDraftExercise() -> Bool {
+        AthleteProfile.dismissKeyboard()
+
         let cleanName = newExerciseName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanName.isEmpty else {
             presentError("Введіть назву вправи.")
@@ -218,7 +197,7 @@ struct EditTemplateView: View {
     let previewTemplate = Template(
         name: "Вибухова сила",
         exercises: [
-            Exercise(exerciseName: "Взяття на груди", weight: 70, sets: 4, reps: 3)
+            Exercise(exerciseName: "Взяття штанги на груди", weight: 70, sets: 4, reps: 3)
         ]
     )
     EditTemplateView(template: previewTemplate)
@@ -229,7 +208,8 @@ struct EditTemplateView: View {
                 JumpRecord.self,
                 Template.self,
                 SprintRecord.self,
-                AthleteProfile.self
+                AthleteProfile.self,
+                CustomExercise.self
             ],
             inMemory: true
         )

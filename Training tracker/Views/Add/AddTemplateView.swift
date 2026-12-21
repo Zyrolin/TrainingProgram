@@ -6,6 +6,10 @@ struct AddTemplateView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
 
+    @Query(sort: \WorkoutRecord.date, order: .reverse) private var workouts: [WorkoutRecord]
+    @Query(sort: \Template.name, order: .forward) private var templates: [Template]
+    @Query(sort: \CustomExercise.name, order: .forward) private var customExercises: [CustomExercise]
+
     var onTemplateSaved: ((Template) -> Void)?
 
     @State private var templateName: String = ""
@@ -28,30 +32,21 @@ struct AddTemplateView: View {
             Form {
                 Section("Назва шаблону") {
                     TextField("Наприклад: Вибухова сила / Ноги", text: $templateName)
+                        .frame(minHeight: 36)
                 }
 
                 Section("Додати вправу до шаблону") {
-                    TextField("Назва вправи (напр. Присідання)", text: $exerciseNameInput)
-
-                    HStack {
-                        Text("Вага (кг)")
-                        Spacer()
-                        TextField("0", text: $exerciseWeightInput)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 90)
-                    }
-
-                    Stepper("Підходи: \(exerciseSets)", value: $exerciseSets, in: 1...30)
-                    Stepper("Повторення: \(exerciseReps)", value: $exerciseReps, in: 1...200)
-
-                    Button {
-                        addDraftExercise()
-                    } label: {
-                        Label("Додати вправу", systemImage: "plus.circle.fill")
-                    }
-                    .disabled(exerciseNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    ExerciseBuilderSectionContent(
+                        exerciseName: $exerciseNameInput,
+                        weightInput: $exerciseWeightInput,
+                        sets: $exerciseSets,
+                        reps: $exerciseReps,
+                        workouts: workouts,
+                        templates: templates,
+                        customExercises: customExercises,
+                        addButtonTitle: "Додати вправу",
+                        onAddExercise: { addDraftExercise() }
+                    )
                 }
 
                 Section("Вправи в шаблоні (\(draftExercises.count))") {
@@ -59,9 +54,15 @@ struct AddTemplateView: View {
                         Text("Поки що немає вправ. Можна додати вище або зберегти порожній шаблон.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .padding(.vertical, 4)
                     } else {
                         ForEach($draftExercises) { $draft in
-                            DraftExerciseEditorRow(draft: $draft)
+                            let targetID = draft.id
+                            DraftExerciseEditorRow(draft: $draft) {
+                                withAnimation {
+                                    draftExercises.removeAll { $0.id == targetID }
+                                }
+                            }
                         }
                         .onDelete { offsets in
                             draftExercises.remove(atOffsets: offsets)
@@ -95,6 +96,8 @@ struct AddTemplateView: View {
 
     @discardableResult
     private func addDraftExercise() -> Bool {
+        AthleteProfile.dismissKeyboard()
+
         let cleanName = exerciseNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanName.isEmpty else {
             presentError("Введіть назву вправи.")
@@ -108,7 +111,7 @@ struct AddTemplateView: View {
             reps: exerciseReps
         )
         guard candidate.parsedWeight != nil else {
-            presentError("Введіть коректну вагу вправі.")
+            presentError("Введіть коректну вагу в кілограмах.")
             return false
         }
 
@@ -171,7 +174,8 @@ struct AddTemplateView: View {
                 JumpRecord.self,
                 Template.self,
                 SprintRecord.self,
-                AthleteProfile.self
+                AthleteProfile.self,
+                CustomExercise.self
             ],
             inMemory: true
         )

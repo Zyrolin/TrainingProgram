@@ -8,6 +8,7 @@ struct EditWorkoutView: View {
 
     @Query(sort: \WorkoutRecord.date, order: .reverse) private var workouts: [WorkoutRecord]
     @Query(sort: \Template.name, order: .forward) private var templates: [Template]
+    @Query(sort: \CustomExercise.name, order: .forward) private var customExercises: [CustomExercise]
 
     let workout: WorkoutRecord
 
@@ -30,10 +31,6 @@ struct EditWorkoutView: View {
         _draftExercises = State(initialValue: WorkoutDraftExercise.from(workout: workout))
     }
 
-    private var suggestedExerciseNames: [String] {
-        WorkoutAnalytics.uniqueExerciseNames(from: workouts, templates: templates)
-    }
-
     private var draftTotalVolume: Double {
         WorkoutDraftExercise.totalVolume(for: draftExercises)
     }
@@ -43,12 +40,14 @@ struct EditWorkoutView: View {
             Form {
                 Section("Параметри тренування") {
                     TextField("Назва тренування", text: $workoutName)
+                        .frame(minHeight: 36)
 
                     DatePicker(
                         "Дата та час",
                         selection: $workoutDate,
                         displayedComponents: [.date, .hourAndMinute]
                     )
+                    .frame(minHeight: 36)
 
                     HStack {
                         Text("Загальний об'єм")
@@ -57,51 +56,21 @@ struct EditWorkoutView: View {
                             .font(.subheadline.bold().monospacedDigit())
                             .foregroundStyle(.blue)
                     }
+                    .frame(minHeight: 36)
                 }
 
                 Section("Додати нову вправу") {
-                    TextField("Назва вправи (напр. Жим лежачи)", text: $newExerciseName)
-
-                    if !suggestedExerciseNames.isEmpty {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(spacing: 6) {
-                                ForEach(suggestedExerciseNames, id: \.self) { suggestion in
-                                    Button {
-                                        newExerciseName = suggestion
-                                    } label: {
-                                        Text(suggestion)
-                                            .font(.caption.weight(.medium))
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 5)
-                                            .background(Color(.secondarySystemFill), in: Capsule())
-                                            .foregroundStyle(.primary)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-
-                    HStack {
-                        Text("Вага (кг)")
-                        Spacer()
-                        TextField("0", text: $newExerciseWeight)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .textFieldStyle(.roundedBorder)
-                            .frame(width: 90)
-                    }
-
-                    Stepper("Підходи: \(newExerciseSets)", value: $newExerciseSets, in: 1...30)
-                    Stepper("Повторення: \(newExerciseReps)", value: $newExerciseReps, in: 1...200)
-
-                    Button {
-                        addNewDraftExercise()
-                    } label: {
-                        Label("Додати вправу", systemImage: "plus.circle.fill")
-                    }
-                    .disabled(newExerciseName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    ExerciseBuilderSectionContent(
+                        exerciseName: $newExerciseName,
+                        weightInput: $newExerciseWeight,
+                        sets: $newExerciseSets,
+                        reps: $newExerciseReps,
+                        workouts: workouts,
+                        templates: templates,
+                        customExercises: customExercises,
+                        addButtonTitle: "Додати вправу",
+                        onAddExercise: { addNewDraftExercise() }
+                    )
                 }
 
                 Section("Вправи в тренуванні (\(draftExercises.count))") {
@@ -109,9 +78,15 @@ struct EditWorkoutView: View {
                         Text("Немає вправ. Додайте хоча б одну вправу перед збереженням.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            .padding(.vertical, 4)
                     } else {
                         ForEach($draftExercises) { $draft in
-                            DraftExerciseEditorRow(draft: $draft)
+                            let targetID = draft.id
+                            DraftExerciseEditorRow(draft: $draft) {
+                                withAnimation {
+                                    draftExercises.removeAll { $0.id == targetID }
+                                }
+                            }
                         }
                         .onDelete { offsets in
                             draftExercises.remove(atOffsets: offsets)
@@ -124,7 +99,11 @@ struct EditWorkoutView: View {
                         deleteWorkout()
                     } label: {
                         Label("Видалити тренування", systemImage: "trash")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .frame(minHeight: 36)
+                            .contentShape(Rectangle())
                     }
+                    .buttonStyle(.borderless)
                 }
             }
             .navigationTitle("Редагувати тренування")
@@ -153,6 +132,8 @@ struct EditWorkoutView: View {
 
     @discardableResult
     private func addNewDraftExercise() -> Bool {
+        AthleteProfile.dismissKeyboard()
+
         let cleanName = newExerciseName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanName.isEmpty else {
             presentError("Введіть назву вправи.")
@@ -235,7 +216,7 @@ struct EditWorkoutView: View {
 #Preview {
     let previewWorkout = WorkoutRecord(
         exercises: [
-            Exercise(exerciseName: "Присідання", weight: 100, sets: 4, reps: 5)
+            Exercise(exerciseName: "Присідання зі штангою на спині", weight: 100, sets: 4, reps: 5)
         ],
         name: "Силове тренування"
     )
@@ -247,7 +228,8 @@ struct EditWorkoutView: View {
                 JumpRecord.self,
                 Template.self,
                 SprintRecord.self,
-                AthleteProfile.self
+                AthleteProfile.self,
+                CustomExercise.self
             ],
             inMemory: true
         )

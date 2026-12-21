@@ -7,6 +7,7 @@ struct AddWorkoutView: View {
 
     @Query(sort: \WorkoutRecord.date, order: .reverse) var workouts: [WorkoutRecord]
     @Query(sort: \Template.name, order: .forward) var templates: [Template]
+    @Query(sort: \CustomExercise.name, order: .forward) private var customExercises: [CustomExercise]
 
     @State private var selectedTemplate: Template?
     @State private var showAddTemplate = false
@@ -24,10 +25,6 @@ struct AddWorkoutView: View {
     @State private var showError = false
     @State private var errorMessage = ""
 
-    private var suggestedExerciseNames: [String] {
-        WorkoutAnalytics.uniqueExerciseNames(from: workouts, templates: templates)
-    }
-
     private var draftTotalVolume: Double {
         WorkoutDraftExercise.totalVolume(for: draftExercises)
     }
@@ -36,8 +33,10 @@ struct AddWorkoutView: View {
         NavigationStack {
             List {
                 templatesSection
-                workoutBuilderSection
+                workoutTitleSection
+                exerciseBuilderSection
                 draftExercisesSection
+                saveWorkoutSection
                 historySection
             }
             .navigationTitle("Тренування")
@@ -82,6 +81,7 @@ struct AddWorkoutView: View {
                     Text(template.name).tag(template as Template?)
                 }
             }
+            .frame(minHeight: 36)
 
             if let selectedTemplate {
                 Button {
@@ -89,76 +89,56 @@ struct AddWorkoutView: View {
                 } label: {
                     Label("Редагувати обраний шаблон", systemImage: "slider.horizontal.3")
                         .font(.subheadline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.borderless)
 
                 Button(role: .destructive) {
                     deleteTemplate(selectedTemplate)
                 } label: {
                     Label("Видалити обраний шаблон", systemImage: "trash")
                         .font(.subheadline)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
                 }
+                .buttonStyle(.borderless)
             }
 
             Button {
                 showAddTemplate = true
             } label: {
                 Label("Додати шаблон", systemImage: "plus.circle")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
             }
+            .buttonStyle(.borderless)
         }
     }
 
-    private var workoutBuilderSection: some View {
+    private var workoutTitleSection: some View {
         Section("Нове тренування") {
             TextField("Назва тренування (необов'язково)", text: $customWorkoutName)
+                .frame(minHeight: 36)
+        }
+    }
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Додати вправу")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-
-                TextField("Назва вправи (напр. Жим лежачи)", text: $exerciseNameInput)
-
-                if !suggestedExerciseNames.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(suggestedExerciseNames, id: \.self) { suggestion in
-                                Button {
-                                    exerciseNameInput = suggestion
-                                } label: {
-                                    Text(suggestion)
-                                        .font(.caption.weight(.medium))
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 5)
-                                        .background(Color(.secondarySystemFill), in: Capsule())
-                                        .foregroundStyle(.primary)
-                                }
-                                .buttonStyle(.plain)
-                            }
-                        }
-                        .padding(.vertical, 2)
-                    }
-                }
-            }
-
-            HStack {
-                Text("Вага (кг)")
-                Spacer()
-                TextField("0", text: $weightInput)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 95)
-            }
-
-            Stepper("Підходів: \(setsInput)", value: $setsInput, in: 1...30)
-            Stepper("Повторень: \(repsInput)", value: $repsInput, in: 1...200)
-
-            Button {
-                addDraftExercise()
-            } label: {
-                Label("Додати вправу до тренування", systemImage: "plus.circle.fill")
-            }
-            .disabled(exerciseNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    private var exerciseBuilderSection: some View {
+        Section("Додати вправу") {
+            ExerciseBuilderSectionContent(
+                exerciseName: $exerciseNameInput,
+                weightInput: $weightInput,
+                sets: $setsInput,
+                reps: $repsInput,
+                workouts: workouts,
+                templates: templates,
+                customExercises: customExercises,
+                addButtonTitle: "Додати вправу до тренування",
+                onAddExercise: { addDraftExercise() }
+            )
         }
     }
 
@@ -168,9 +148,15 @@ struct AddWorkoutView: View {
                 Text("Список вправ порожній. Додайте вправу вище або оберіть шаблон.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .padding(.vertical, 4)
             } else {
                 ForEach($draftExercises) { $draft in
-                    DraftExerciseEditorRow(draft: $draft)
+                    let targetID = draft.id
+                    DraftExerciseEditorRow(draft: $draft) {
+                        withAnimation {
+                            draftExercises.removeAll { $0.id == targetID }
+                        }
+                    }
                 }
                 .onDelete { offsets in
                     draftExercises.remove(atOffsets: offsets)
@@ -185,17 +171,27 @@ struct AddWorkoutView: View {
                         .font(.subheadline.bold().monospacedDigit())
                         .foregroundStyle(.blue)
                 }
+                .frame(minHeight: 36)
             }
+        } header: {
+            Text("Вправи поточного тренування (\(draftExercises.count))")
+        }
+    }
 
+    private var saveWorkoutSection: some View {
+        Section {
             Button {
                 saveWorkout()
             } label: {
                 Label("Зберегти тренування", systemImage: "checkmark.circle.fill")
+                    .font(.headline)
                     .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
             }
             .buttonStyle(.borderedProminent)
-        } header: {
-            Text("Вправи поточного тренування (\(draftExercises.count))")
+            .controlSize(.large)
+            .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
+            .listRowBackground(Color.clear)
         }
     }
 
@@ -215,7 +211,8 @@ struct AddWorkoutView: View {
                     } label: {
                         workoutRow(workout)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.borderless)
+                    .tint(.primary)
                 }
                 .onDelete(perform: deleteWorkouts)
             }
@@ -227,6 +224,7 @@ struct AddWorkoutView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(workout.name)
                     .font(.headline)
+                    .foregroundStyle(.primary)
 
                 Spacer()
 
@@ -253,6 +251,7 @@ struct AddWorkoutView: View {
                     HStack {
                         Text(exercise.exerciseName)
                             .font(.subheadline)
+                            .foregroundStyle(.primary)
                         Spacer()
                         Text("\(exercise.weight, specifier: "%.1f") кг | \(exercise.sets)×\(exercise.reps)")
                             .font(.caption.monospacedDigit())
@@ -261,7 +260,8 @@ struct AddWorkoutView: View {
                 }
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
     }
 
@@ -390,7 +390,8 @@ struct AddWorkoutView: View {
                 JumpRecord.self,
                 Template.self,
                 SprintRecord.self,
-                AthleteProfile.self
+                AthleteProfile.self,
+                CustomExercise.self
             ],
             inMemory: true
         )

@@ -33,7 +33,8 @@ struct MainTabView: View {
                 JumpRecord.self,
                 Template.self,
                 SprintRecord.self,
-                AthleteProfile.self
+                AthleteProfile.self,
+                CustomExercise.self
             ],
             inMemory: true
         )

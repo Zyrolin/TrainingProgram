@@ -13,9 +13,14 @@ struct WorkoutTests {
             JumpRecord.self,
             Template.self,
             SprintRecord.self,
-            AthleteProfile.self
+            AthleteProfile.self,
+            CustomExercise.self
         ])
-        let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        let configuration = ModelConfiguration(
+            schema: schema,
+            isStoredInMemoryOnly: true,
+            cloudKitDatabase: .none
+        )
         return try ModelContainer(for: schema, configurations: [configuration])
     }
 
@@ -209,5 +214,107 @@ struct WorkoutTests {
         #expect(progress[1].workoutName == "День 2")
         #expect(progress[1].maxWeight == 105)
         #expect(WorkoutChartMetric.allCases.count == 2)
+    }
+
+    @Test func offlineBuiltInCatalogHasUniqueExercisesAcrossAllCategoriesWithoutSeedingIntoSwiftData() throws {
+        let container = try makeInMemoryContainer()
+        let context = container.mainContext
+
+        // Вбудована база одразу доступна офлайн без запису в SwiftData
+        #expect(!ExerciseCatalog.builtInExercises.isEmpty)
+        for category in ExerciseCategory.allCases {
+            #expect(ExerciseCatalog.builtInExercises.contains(where: { $0.category == category }))
+        }
+
+        let uniqueIDs = Set(ExerciseCatalog.builtInExercises.map(\.id))
+        let uniqueNames = Set(
+            ExerciseCatalog.builtInExercises.map { WorkoutAnalytics.normalizedExerciseKey($0.name) }
+        )
+        #expect(uniqueIDs.count == ExerciseCatalog.builtInExercises.count)
+        #expect(uniqueNames.count == ExerciseCatalog.builtInExercises.count)
+
+        // Повторне отримання об'єднаного каталогу не створює жодних дублікатів у локальній БД
+        let firstLoad = ExerciseCatalog.mergedExercises(customExercises: [])
+        let secondLoad = ExerciseCatalog.mergedExercises(customExercises: [])
+        #expect(firstLoad == secondLoad)
+        #expect(try context.fetch(FetchDescriptor<CustomExercise>()).isEmpty)
+    }
+
+    @Test func customExercisesPersistLocallyPreventDuplicatesAndNeverGetOverwrittenByCatalogUpdates() throws {
+        let container = try makeInMemoryContainer()
+        let context = container.mainContext
+
+        // Порожня або дублююча вбудовану базу назва відхиляється
+        #expect(ExerciseCatalog.validateCustomExerciseName("   ", existingCustomExercises: []) != nil)
+        #expect(
+            ExerciseCatalog.validateCustomExerciseName(
+                " жИм Штанги Лежачи ",
+                existingCustomExercises: []
+            ) != nil
+        )
+
+        let created = try #require(
+            ExerciseCatalog.addCustomExercise(
+                name: "  Присідання з ланцюгами ",
+                category: .explosiveAndTrack,
+                notes: "Вибуховий режим",
+                existingCustomExercises: [],
+                in: context
+            )
+        )
+        #expect(created.name == "Присідання з ланцюгами")
+        #expect(created.category == .explosiveAndTrack)
+
+        let storedCustom = try context.fetch(FetchDescriptor<CustomExercise>())
+        #expect(storedCustom.count == 1)
+
+        // Повторне додавання тієї ж власної вправи (без урахування регістру) блокується
+        #expect(
+            ExerciseCatalog.addCustomExercise(
+                name: "присідання з ланцюгами",
+                category: .legs,
+                existingCustomExercises: storedCustom,
+                in: context
+            ) == nil
+        )
+
+        // Симуляція оновлення вбудованого каталогу, де з'явилася вправа з такою самою назвою:
+        // власна вправа користувача зберігає пріоритет та категорію і не перезаписується
+        let updatedBuiltIn = ExerciseCatalog.builtInExercises + [
+            CatalogExerciseItem(
+                id: "builtin.chains_squat_v2",
+                name: "Присідання з ланцюгами",
+                category: .legs
+            )
+        ]
+        let mergedAfterCatalogUpdate = ExerciseCatalog.mergedExercises(
+            customExercises: storedCustom,
+            builtIn: updatedBuiltIn
+        )
+        let matchingItems = mergedAfterCatalogUpdate.filter {
+            WorkoutAnalytics.normalizedExerciseKey($0.name)
+                == WorkoutAnalytics.normalizedExerciseKey("Присідання з ланцюгами")
+        }
+        #expect(matchingItems.count == 1)
+        #expect(matchingItems.first?.isCustom == true)
+        #expect(matchingItems.first?.category == .explosiveAndTrack)
+
+        // Пошук працює за назвою, категорією та аліасами
+        let aliasMatches = ExerciseCatalog.filterExercises(
+            customExercises: storedCustom,
+            searchQuery: "rdl"
+        )
+        #expect(aliasMatches.contains(where: { $0.name == "Румунська станова тяга" }))
+
+        let suggestions = ExerciseCatalog.quickSuggestions(
+            query: "ланцюг",
+            customExercises: storedCustom
+        )
+        #expect(suggestions.first == "Присідання з ланцюгами")
+
+        // Видалення власної вправи очищує локальну БД, не зачіпаючи вбудований каталог
+        ExerciseCatalog.deleteCustomExercise(created, in: context)
+        #expect(try context.fetch(FetchDescriptor<CustomExercise>()).isEmpty)
+        #expect(ExerciseCatalog.mergedExercises(customExercises: []).count == ExerciseCatalog.builtInExercises.count)
     }
 }

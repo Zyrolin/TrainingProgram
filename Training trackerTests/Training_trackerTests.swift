@@ -13,9 +13,14 @@ struct Training_trackerTests {
             JumpRecord.self,
             Template.self,
             SprintRecord.self,
-            AthleteProfile.self
+            AthleteProfile.self,
+            CustomExercise.self
         ])
-        let configuration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
+        let configuration = ModelConfiguration(
+            schema: schema,
+            isStoredInMemoryOnly: true,
+            cloudKitDatabase: .none
+        )
         return try ModelContainer(for: schema, configurations: [configuration])
     }
 
@@ -74,19 +79,23 @@ struct Training_trackerTests {
         let profile = AthleteProfile(bodyWeightKg: 76.5)
         let jump = JumpRecord(height: 52.0, type: .contermovementJump, flightTime: 0.651)
         let sprint = SprintRecord(distance: 30, time: 4.18, splits: [1.82, 3.01])
+        let customExercise = CustomExercise(name: "Стрибки на тумбу з гантелями", category: .explosiveAndTrack)
 
         context.insert(profile)
         context.insert(jump)
         context.insert(sprint)
+        context.insert(customExercise)
         try context.save()
 
         let profiles = try context.fetch(FetchDescriptor<AthleteProfile>())
         let jumps = try context.fetch(FetchDescriptor<JumpRecord>())
         let sprints = try context.fetch(FetchDescriptor<SprintRecord>())
+        let customExercises = try context.fetch(FetchDescriptor<CustomExercise>())
 
         #expect(profiles.first?.bodyWeightKg == 76.5)
         #expect(jumps.first?.type == .contermovementJump)
         #expect(sprints.first?.splits == [1.82, 3.01])
+        #expect(customExercises.first?.name == "Стрибки на тумбу з гантелями")
     }
 
     @Test func bodyWeightParsingRejectsEmptyAndInvalidInputs() {
@@ -184,6 +193,7 @@ struct Training_trackerTests {
 
         #expect(CNSReadinessLevel.optimal.title == "Висока готовність")
         #expect(BodyWeightSaveOutcome.saved(75) != .invalidInput)
+        #expect(ExerciseCategory.allCases.count == 5)
     }
 
     @Test func athleteProfileLightweightMigrationDropsRemovedLegacyFields() throws {
@@ -217,7 +227,8 @@ struct Training_trackerTests {
             JumpRecord.self,
             Template.self,
             SprintRecord.self,
-            AthleteProfile.self
+            AthleteProfile.self,
+            CustomExercise.self
         ])
         let currentConfig = ModelConfiguration(schema: currentSchema, url: storeURL)
         let migratedContainer = try ModelContainer(for: currentSchema, configurations: [currentConfig])
