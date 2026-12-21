@@ -8,10 +8,11 @@ class JumpRecord {
     var height: Double
     var type: JumpType
 
-    // Нові поля мають значення Optional для безпечної міграції схеми SwiftData
+    // Нові поля мають значення Optional або значення за замовчуванням для безпечної міграції схеми SwiftData
     var flightTime: Double?
     var contactTime: Double?
     var notes: String?
+    var typeIdentifier: String? = nil
 
     init(
         date: Date = Date(),
@@ -20,7 +21,8 @@ class JumpRecord {
         type: JumpType,
         flightTime: Double? = nil,
         contactTime: Double? = nil,
-        notes: String? = nil
+        notes: String? = nil,
+        typeIdentifier: String? = nil
     ) {
         self.date = date
         self.id = id
@@ -29,14 +31,68 @@ class JumpRecord {
         self.flightTime = flightTime
         self.contactTime = contactTime
         self.notes = notes
+        self.typeIdentifier = typeIdentifier ?? type.rawValue
     }
 
-    /// Індекс реактивної сили (Reactive Strength Index)
+    convenience init(
+        date: Date = Date(),
+        id: UUID = UUID(),
+        height: Double,
+        jump: any JumpProtocol,
+        flightTime: Double? = nil,
+        contactTime: Double? = nil,
+        notes: String? = nil
+    ) {
+        let normalizedContact = (jump is any GroundContactJump) ? contactTime : nil
+        self.init(
+            date: date,
+            id: id,
+            height: height,
+            type: jump.legacyJumpType,
+            flightTime: flightTime,
+            contactTime: normalizedContact,
+            notes: notes,
+            typeIdentifier: jump.id
+        )
+    }
+
+    /// Ідентифікатор виду стрибка з fallback на збережений `type.rawValue` для старих записів у БД.
+    var resolvedJumpID: String {
+        if let typeIdentifier, !typeIdentifier.isEmpty {
+            return typeIdentifier
+        }
+        return type.rawValue
+    }
+
+    /// Поліморфне представлення виду стрибка через базовий інтерфейс `JumpProtocol`.
+    var jumpDefinition: any JumpProtocol {
+        JumpRegistry.jump(for: self)
+    }
+
+    func jumpDefinition(in jumps: [any JumpProtocol]) -> any JumpProtocol {
+        JumpRegistry.jump(for: self, in: jumps)
+    }
+
+    /// Оновлює вид стрибка через `JumpProtocol` і очищує `contactTime`, якщо новий вид не має фази контакту із землею.
+    func applyJumpDefinition(_ jump: any JumpProtocol) {
+        self.type = jump.legacyJumpType
+        self.typeIdentifier = jump.id
+        if !(jump is any GroundContactJump) {
+            self.contactTime = nil
+        }
+    }
+
+    /// Індекс реактивної сили (Reactive Strength Index) — доступний лише для стрибків, що реалізують `RSIMeasurableJump`.
     var rsi: Double? {
-        guard let contactTime, contactTime > 0, height > 0 else {
+        guard let rsiJump = jumpDefinition as? any RSIMeasurableJump else {
             return nil
         }
-        return (height / 100.0) / contactTime
+        return rsiJump.rsi(for: self)
+    }
+
+    /// Основний відформатований результат запису відповідно до інтерфейсу стрибка (RSI або висота в см).
+    var formattedPrimaryResult: String {
+        jumpDefinition.formattedPrimaryMetric(for: self)
     }
 
     /// Розрахунок висоти стрибка (см) за часом польоту (с)
@@ -45,21 +101,16 @@ class JumpRecord {
         return (9.81 * flightTime * flightTime) / 8.0 * 100.0
     }
 
-    /// Оцінка пікової потужності (Вт) за формулою Sayers
+    /// Оцінка пікової потужності (Вт) за формулою Sayers через поліморфний `JumpProtocol`
     func peakPowerWatts(bodyWeightKg: Double) -> Double? {
-        Self.peakPowerWatts(heightCm: height, type: type, bodyWeightKg: bodyWeightKg)
+        jumpDefinition.peakPowerWatts(heightCm: height, bodyWeightKg: bodyWeightKg)
+    }
+
+    static func peakPowerWatts(heightCm: Double, jump: any JumpProtocol, bodyWeightKg: Double) -> Double? {
+        jump.peakPowerWatts(heightCm: heightCm, bodyWeightKg: bodyWeightKg)
     }
 
     static func peakPowerWatts(heightCm: Double, type: JumpType, bodyWeightKg: Double) -> Double? {
-        guard bodyWeightKg > 0, heightCm > 0 else { return nil }
-        let power: Double
-        switch type {
-        case .squatJump:
-            power = 51.9 * heightCm + 48.9 * bodyWeightKg - 2007.0
-        case .contermovementJump, .dropJump, .boxJump:
-            power = 60.7 * heightCm + 45.3 * bodyWeightKg - 2055.0
-        }
-        return max(0, power)
+        JumpRegistry.jump(for: type).peakPowerWatts(heightCm: heightCm, bodyWeightKg: bodyWeightKg)
     }
 }
-

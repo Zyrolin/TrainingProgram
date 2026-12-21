@@ -1,3 +1,4 @@
+import Foundation
 import SwiftData
 import SwiftUI
 
@@ -8,6 +9,7 @@ struct EditJumpRecordView: View {
     @Query private var profiles: [AthleteProfile]
     @Bindable var jumpRecord: JumpRecord
 
+    @State private var selectedJumpID: String = JumpRegistry.defaultJump.id
     @State private var heightText: String = ""
     @State private var flightTimeText: String = ""
     @State private var contactTimeText: String = ""
@@ -15,6 +17,14 @@ struct EditJumpRecordView: View {
 
     @State private var showError = false
     @State private var errorMessage = ""
+
+    private var availableJumps: [any JumpProtocol] {
+        JumpRegistry.allJumps
+    }
+
+    private var selectedJump: any JumpProtocol {
+        JumpRegistry.jump(forID: selectedJumpID)
+    }
 
     private var bodyWeightKg: Double? {
         profiles.first?.bodyWeightKg
@@ -24,14 +34,14 @@ struct EditJumpRecordView: View {
         NavigationStack {
             Form {
                 Section("Деталі стрибка") {
-                    Picker("Тип стрибка", selection: $jumpRecord.type) {
-                        ForEach(JumpType.allCases) { type in
-                            Text(type.rawValue).tag(type)
+                    Picker("Тип стрибка", selection: $selectedJumpID) {
+                        ForEach(availableJumps, id: \.id) { jump in
+                            Text(jump.title).tag(jump.id)
                         }
                     }
 
                     HStack {
-                        Text("Висота (см)")
+                        Text("Висота стрибка (см)")
                         Spacer()
                         TextField("0.0", text: $heightText)
                             .keyboardType(.decimalPad)
@@ -42,7 +52,7 @@ struct EditJumpRecordView: View {
                     DatePicker("Дата", selection: $jumpRecord.date, displayedComponents: [.date, .hourAndMinute])
                 }
 
-                Section("Час польоту та контакту") {
+                Section(selectedJump is any GroundContactJump ? "Час польоту та контакту" : "Час польоту") {
                     HStack {
                         Text("Час польоту (с)")
                         Spacer()
@@ -58,35 +68,45 @@ struct EditJumpRecordView: View {
                             heightText = String(format: "%.1f", computedHeight)
                         } label: {
                             Label(
-                                String(format: "Перерахувати висоту (%.1f см)", computedHeight),
+                                String(format: "Перерахувати висоту за польотом (%.1f см)", computedHeight),
                                 systemImage: "function"
                             )
                         }
                     }
 
-                    HStack {
-                        Text("Час контакту (с)")
-                        Spacer()
-                        TextField("Напр. 0.21", text: $contactTimeText)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 120)
+                    if selectedJump is any GroundContactJump {
+                        HStack {
+                            Text("Час контакту (с)")
+                            Spacer()
+                            TextField("Напр. 0.20", text: $contactTimeText)
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                                .frame(maxWidth: 120)
+                        }
                     }
 
-                    if let flight = SprintStopwatch.parseDecimal(flightTimeText),
-                       let contact = SprintStopwatch.parseDecimal(contactTimeText),
-                       flight > 0,
-                       contact > 0 {
-                        LabeledContent("RSI (польот / контакт)") {
-                            Text(String(format: "%.2f", flight / contact))
-                                .monospacedDigit()
+                    // Перевірка за інтерфейсом: виводимо або RSI, або висоту стрибка
+                    if let rsiJump = selectedJump as? any RSIMeasurableJump {
+                        if let height = SprintStopwatch.parseDecimal(heightText),
+                           let contact = SprintStopwatch.parseDecimal(contactTimeText),
+                           let rsiValue = rsiJump.calculateRSI(heightCm: height, contactTime: contact) {
+                            LabeledContent("Індекс реактивної сили (RSI)") {
+                                Text(rsiJump.formattedRSI(rsiValue))
+                                    .font(.headline.monospacedDigit())
+                                    .foregroundStyle(.indigo)
+                            }
+                        }
+                    } else if let height = SprintStopwatch.parseDecimal(heightText), height > 0 {
+                        LabeledContent("Результат стрибка") {
+                            Text(String(format: "%.1f см", height))
+                                .font(.headline.monospacedDigit())
                         }
                     }
                 }
 
                 if let weight = bodyWeightKg,
                    let height = SprintStopwatch.parseDecimal(heightText),
-                   let watts = JumpRecord.peakPowerWatts(heightCm: height, type: jumpRecord.type, bodyWeightKg: weight) {
+                   let watts = selectedJump.peakPowerWatts(heightCm: height, bodyWeightKg: weight) {
                     Section("Потужність (Sayers)") {
                         LabeledContent("Пікова потужність") {
                             Text("\(Int(watts.rounded())) Вт")
@@ -103,6 +123,7 @@ struct EditJumpRecordView: View {
             .navigationTitle("Редагувати запис")
             .navigationBarTitleDisplayMode(.inline)
             .onAppear {
+                selectedJumpID = jumpRecord.jumpDefinition.id
                 heightText = String(format: "%.1f", jumpRecord.height)
                 if let flight = jumpRecord.flightTime {
                     flightTimeText = String(format: "%.3f", flight)
@@ -151,21 +172,34 @@ struct EditJumpRecordView: View {
             return
         }
 
-        let trimmedContact = contactTimeText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let jump = selectedJump
         let parsedContact: Double?
-        if trimmedContact.isEmpty {
-            parsedContact = nil
-        } else if let value = SprintStopwatch.parseDecimal(trimmedContact), value > 0 {
-            parsedContact = value
+        if let groundJump = jump as? any GroundContactJump {
+            let trimmedContact = contactTimeText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedContact.isEmpty {
+                if jump is any RSIMeasurableJump {
+                    errorMessage = "Введіть час контакту із землею (більше 0 с) для розрахунку RSI."
+                    showError = true
+                    return
+                }
+                parsedContact = nil
+            } else if let value = SprintStopwatch.parseDecimal(trimmedContact),
+                      groundJump.isValidContactTime(value) {
+                parsedContact = value
+            } else {
+                errorMessage = "Введіть коректний час контакту в секундах."
+                showError = true
+                return
+            }
         } else {
-            errorMessage = "Введіть коректний час контакту в секундах."
-            showError = true
-            return
+            parsedContact = nil
         }
 
         jumpRecord.height = parsedHeight
         jumpRecord.flightTime = parsedFlight
+        jumpRecord.applyJumpDefinition(jump)
         jumpRecord.contactTime = parsedContact
+
         let trimmedNotes = notesText.trimmingCharacters(in: .whitespacesAndNewlines)
         jumpRecord.notes = trimmedNotes.isEmpty ? nil : trimmedNotes
 

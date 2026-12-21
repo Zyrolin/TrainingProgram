@@ -3,15 +3,41 @@ import Foundation
 struct JumpAnalytics {
     private init() {}
 
-    static func personalRecordsByType(from records: [JumpRecord]) -> [JumpType: JumpRecord] {
-        var bestByType: [JumpType: JumpRecord] = [:]
+    /// Визначає особисті рекорди (PR) за ідентифікатором виду стрибка через поліморфний `JumpProtocol`:
+    /// для стрибків із `RSIMeasurableJump` порівнюється `RSI`, а для звичайних стрибків — висота (`см`).
+    static func personalRecordsByJumpID(
+        from records: [JumpRecord],
+        registeredJumps: [any JumpProtocol] = JumpRegistry.allJumps
+    ) -> [String: JumpRecord] {
+        var bestRecordByID: [String: JumpRecord] = [:]
+        var bestScoreByID: [String: Double] = [:]
+
         for record in records {
-            if let existing = bestByType[record.type] {
-                if record.height > existing.height {
-                    bestByType[record.type] = record
+            let jump = record.jumpDefinition(in: registeredJumps)
+            guard let candidateScore = jump.primaryMetricValue(for: record) else {
+                continue
+            }
+
+            if let existingScore = bestScoreByID[jump.id] {
+                if candidateScore > existingScore {
+                    bestScoreByID[jump.id] = candidateScore
+                    bestRecordByID[jump.id] = record
                 }
             } else {
-                bestByType[record.type] = record
+                bestScoreByID[jump.id] = candidateScore
+                bestRecordByID[jump.id] = record
+            }
+        }
+
+        return bestRecordByID
+    }
+
+    static func personalRecordsByType(from records: [JumpRecord]) -> [JumpType: JumpRecord] {
+        let bestByID = personalRecordsByJumpID(from: records)
+        var bestByType: [JumpType: JumpRecord] = [:]
+        for jump in JumpRegistry.allJumps {
+            if let record = bestByID[jump.id] {
+                bestByType[jump.legacyJumpType] = record
             }
         }
         return bestByType
@@ -19,7 +45,7 @@ struct JumpAnalytics {
 
     static func cnsReadiness(from records: [JumpRecord]) -> CNSReadinessSummary? {
         let cmjRecords = records
-            .filter { $0.type == .contermovementJump }
+            .filter { $0.jumpDefinition.isCountermovementJump }
             .sorted { $0.date > $1.date }
 
         guard let latest = cmjRecords.first else {
@@ -83,11 +109,11 @@ struct JumpAnalytics {
         }
 
         let bestCMJ = filtered
-            .filter { $0.type == .contermovementJump && $0.height > 0 }
+            .filter { $0.jumpDefinition.isCountermovementJump && $0.height > 0 }
             .map(\.height)
             .max()
         let bestSJ = filtered
-            .filter { $0.type == .squatJump && $0.height > 0 }
+            .filter { $0.jumpDefinition.isSquatJump && $0.height > 0 }
             .map(\.height)
             .max()
 

@@ -9,7 +9,7 @@ struct AddJumpRecordView: View {
     @Query private var profiles: [AthleteProfile]
 
     @State private var measurementMode: JumpMeasurementMode = .manual
-    @State private var jumpTypeInput: JumpType = .contermovementJump
+    @State private var selectedJumpID: String = JumpRegistry.defaultJump.id
 
     @State private var heightInput: String = ""
     @State private var flightTimeInput: String = ""
@@ -28,6 +28,14 @@ struct AddJumpRecordView: View {
     @State private var showError = false
     @State private var errorMessage = ""
 
+    private var availableJumps: [any JumpProtocol] {
+        JumpRegistry.allJumps
+    }
+
+    private var selectedJump: any JumpProtocol {
+        JumpRegistry.jump(forID: selectedJumpID)
+    }
+
     private var currentProfile: AthleteProfile? {
         profiles.first
     }
@@ -36,8 +44,8 @@ struct AddJumpRecordView: View {
         currentProfile?.bodyWeightKg
     }
 
-    private var personalRecordsByType: [JumpType: JumpRecord] {
-        JumpAnalytics.personalRecordsByType(from: jumpRecords)
+    private var personalRecordsByJumpID: [String: JumpRecord] {
+        JumpAnalytics.personalRecordsByJumpID(from: jumpRecords)
     }
 
     private var cnsReadiness: CNSReadinessSummary? {
@@ -50,6 +58,13 @@ struct AddJumpRecordView: View {
 
     private var parsedFlightTimeInput: Double? {
         guard let value = SprintStopwatch.parseDecimal(flightTimeInput), value > 0 else {
+            return nil
+        }
+        return value
+    }
+
+    private var parsedContactTimeInput: Double? {
+        guard let value = SprintStopwatch.parseDecimal(contactTimeInput), value > 0 else {
             return nil
         }
         return value
@@ -80,6 +95,16 @@ struct AddJumpRecordView: View {
                             Label("Вага", systemImage: "scalemass")
                         }
                     }
+                }
+            }
+            .onChange(of: selectedJumpID) { _, newJumpID in
+                let jump = JumpRegistry.jump(forID: newJumpID)
+                if !(jump is any GroundContactJump) {
+                    contactTimeInput = ""
+                }
+                if !jump.supportedMeasurementModes.contains(measurementMode),
+                   let fallbackMode = jump.supportedMeasurementModes.first {
+                    measurementMode = fallbackMode
                 }
             }
             .sheet(item: $jumpRecordToEdit) { record in
@@ -179,11 +204,11 @@ struct AddJumpRecordView: View {
                 ],
                 spacing: 8
             ) {
-                ForEach(JumpType.allCases) { type in
-                    let pr = personalRecordsByType[type]
+                ForEach(availableJumps, id: \.id) { jump in
+                    let pr = personalRecordsByJumpID[jump.id]
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
-                            Text(type.shortName)
+                            Text(jump.shortName)
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(.secondary)
                             Spacer()
@@ -197,9 +222,18 @@ struct AddJumpRecordView: View {
                         }
 
                         if let pr {
-                            Text(String(format: "%.1f см", pr.height))
-                                .font(.headline.monospacedDigit())
-                            if let bodyWeightKg, let watts = pr.peakPowerWatts(bodyWeightKg: bodyWeightKg) {
+                            // Перевірка за інтерфейсом: виводимо або RSI, або висоту стрибка
+                            if let rsiJump = jump as? any RSIMeasurableJump {
+                                Text(rsiJump.formattedPrimaryMetric(for: pr))
+                                    .font(.headline.monospacedDigit())
+                                    .foregroundStyle(.indigo)
+                            } else {
+                                Text(jump.formattedPrimaryMetric(for: pr))
+                                    .font(.headline.monospacedDigit())
+                            }
+
+                            if let bodyWeightKg,
+                               let watts = jump.peakPowerWatts(heightCm: pr.height, bodyWeightKg: bodyWeightKg) {
                                 Text("\(Int(watts.rounded())) Вт")
                                     .font(.caption2.monospacedDigit())
                                     .foregroundStyle(.secondary)
@@ -231,38 +265,44 @@ struct AddJumpRecordView: View {
 
     private var measurementSection: some View {
         Section("Новий замір") {
+            let currentJump = selectedJump
+
             Picker("Режим", selection: $measurementMode) {
-                ForEach(JumpMeasurementMode.allCases) { mode in
+                ForEach(currentJump.supportedMeasurementModes) { mode in
                     Text(mode.rawValue).tag(mode)
                 }
             }
             .pickerStyle(.segmented)
 
-            Picker("Тип стрибка", selection: $jumpTypeInput) {
-                ForEach(JumpType.allCases) { type in
-                    Text(type.rawValue).tag(type)
+            Picker("Тип стрибка", selection: $selectedJumpID) {
+                ForEach(availableJumps, id: \.id) { jump in
+                    Text(jump.title).tag(jump.id)
                 }
+            }
+
+            // Поле часу контакту показується лише для стрибків, які реалізують GroundContactJump
+            if let groundJump = currentJump as? any GroundContactJump {
+                TextField(groundJump.contactTimePlaceholder, text: $contactTimeInput)
+                    .keyboardType(.decimalPad)
+                    .textFieldStyle(.roundedBorder)
             }
 
             switch measurementMode {
             case .manual:
-                manualModeContent
+                manualModeContent(for: currentJump)
             case .flightTime:
-                flightTimeModeContent
+                flightTimeModeContent(for: currentJump)
             case .video:
                 JumpVideoMeasurementSection(
                     analyzer: videoAnalyzer,
+                    selectedJump: currentJump,
+                    contactTimeSeconds: parsedContactTimeInput,
                     bodyWeightKg: bodyWeightKg
                 ) { heightCm, flightTime in
-                    saveJumpRecord(height: heightCm, flightTime: flightTime)
-                    videoAnalyzer.resetMarkers()
+                    if saveJumpRecord(height: heightCm, flightTime: flightTime) {
+                        videoAnalyzer.resetMarkers()
+                    }
                 }
-            }
-
-            if jumpTypeInput == .dropJump || !contactTimeInput.isEmpty {
-                TextField("Час контакту (с, необов'язково)", text: $contactTimeInput)
-                    .keyboardType(.decimalPad)
-                    .textFieldStyle(.roundedBorder)
             }
 
             TextField("Нотатка (необов'язково)", text: $notesInput)
@@ -271,18 +311,30 @@ struct AddJumpRecordView: View {
     }
 
     @ViewBuilder
-    private var manualModeContent: some View {
-        TextField("Висота (см)", text: $heightInput)
+    private func manualModeContent(for jump: any JumpProtocol) -> some View {
+        TextField("Висота стрибка (см)", text: $heightInput)
             .keyboardType(.decimalPad)
             .textFieldStyle(.roundedBorder)
 
-        if let height = SprintStopwatch.parseDecimal(heightInput),
-           height > 0,
-           let weight = bodyWeightKg,
-           let watts = JumpRecord.peakPowerWatts(heightCm: height, type: jumpTypeInput, bodyWeightKg: weight) {
-            Text("Пікова потужність (Sayers): \(Int(watts.rounded())) Вт")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        if let height = SprintStopwatch.parseDecimal(heightInput), height > 0 {
+            if let rsiJump = jump as? any RSIMeasurableJump {
+                if let rsiValue = rsiJump.calculateRSI(heightCm: height, contactTime: parsedContactTimeInput) {
+                    Text("Розрахований індекс: \(rsiJump.formattedRSI(rsiValue))")
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.indigo)
+                } else {
+                    Text("Вкажіть час контакту із землею вище для розрахунку RSI.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if let weight = bodyWeightKg,
+               let watts = jump.peakPowerWatts(heightCm: height, bodyWeightKg: weight) {
+                Text("Пікова потужність (Sayers): \(Int(watts.rounded())) Вт")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
 
         Button {
@@ -295,7 +347,7 @@ struct AddJumpRecordView: View {
     }
 
     @ViewBuilder
-    private var flightTimeModeContent: some View {
+    private func flightTimeModeContent(for jump: any JumpProtocol) -> some View {
         HStack(spacing: 10) {
             if quickTimerTakeoffTimestamp == nil {
                 Button {
@@ -328,16 +380,36 @@ struct AddJumpRecordView: View {
 
         if let flight = parsedFlightTimeInput, let heightCm = previewFlightHeightCm {
             HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(String(format: "Розрахована висота: %.1f см", heightCm))
-                        .font(.subheadline.weight(.semibold))
-                    Text("h = (9.81 × \(flight, specifier: "%.3f")²) / 8")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+                // Перевірка за інтерфейсом: виводимо або розрахований RSI, або висоту стрибка
+                if let rsiJump = jump as? any RSIMeasurableJump {
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let rsiValue = rsiJump.calculateRSI(heightCm: heightCm, contactTime: parsedContactTimeInput) {
+                            Text("Розрахований індекс: \(rsiJump.formattedRSI(rsiValue))")
+                                .font(.subheadline.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.indigo)
+                        } else {
+                            Text("Вкажіть час контакту вище для розрахунку RSI")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.orange)
+                        }
+                        Text("Політ: \(flight, specifier: "%.3f") с")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(String(format: "Розрахована висота: %.1f см", heightCm))
+                            .font(.subheadline.weight(.semibold))
+                        Text("h = (9.81 × \(flight, specifier: "%.3f")²) / 8")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
                 }
+
                 Spacer()
+
                 if let weight = bodyWeightKg,
-                   let watts = JumpRecord.peakPowerWatts(heightCm: heightCm, type: jumpTypeInput, bodyWeightKg: weight) {
+                   let watts = jump.peakPowerWatts(heightCm: heightCm, bodyWeightKg: weight) {
                     Text("\(Int(watts.rounded())) Вт")
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)
@@ -366,7 +438,8 @@ struct AddJumpRecordView: View {
                 .frame(maxWidth: .infinity)
             } else {
                 ForEach(jumpRecords) { jumpRecord in
-                    let isPR = personalRecordsByType[jumpRecord.type]?.persistentModelID == jumpRecord.persistentModelID
+                    let jump = jumpRecord.jumpDefinition
+                    let isPR = personalRecordsByJumpID[jump.id]?.persistentModelID == jumpRecord.persistentModelID
 
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
@@ -384,11 +457,19 @@ struct AddJumpRecordView: View {
                         }
 
                         HStack {
-                            Text(jumpRecord.type.rawValue)
+                            Text(jump.title)
                                 .font(.subheadline.weight(.medium))
                             Spacer()
-                            Text(String(format: "%.1f см", jumpRecord.height))
-                                .font(.headline.monospacedDigit())
+
+                            // Перевірка за інтерфейсом: для стрибків із контактом виводимо RSI, для звичайних — висоту
+                            if let rsiJump = jump as? any RSIMeasurableJump {
+                                Text(rsiJump.formattedPrimaryMetric(for: jumpRecord))
+                                    .font(.headline.monospacedDigit())
+                                    .foregroundStyle(.indigo)
+                            } else {
+                                Text(jump.formattedPrimaryMetric(for: jumpRecord))
+                                    .font(.headline.monospacedDigit())
+                            }
                         }
 
                         HStack(spacing: 12) {
@@ -397,12 +478,13 @@ struct AddJumpRecordView: View {
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
-                            if let rsi = jumpRecord.rsi {
-                                Text(String(format: "RSI: %.2f", rsi))
+                            if jump is any GroundContactJump, let contact = jumpRecord.contactTime {
+                                Text(String(format: "Контакт: %.3f с", contact))
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
                             }
-                            if let bodyWeightKg, let watts = jumpRecord.peakPowerWatts(bodyWeightKg: bodyWeightKg) {
+                            if let bodyWeightKg,
+                               let watts = jump.peakPowerWatts(heightCm: jumpRecord.height, bodyWeightKg: bodyWeightKg) {
                                 Text("\(Int(watts.rounded())) Вт")
                                     .font(.caption.monospacedDigit())
                                     .foregroundStyle(.secondary)
@@ -480,8 +562,9 @@ struct AddJumpRecordView: View {
             showError = true
             return
         }
-        saveJumpRecord(height: height, flightTime: nil)
-        heightInput = ""
+        if saveJumpRecord(height: height, flightTime: nil) {
+            heightInput = ""
+        }
     }
 
     private func saveFlightTimeJumpRecord() {
@@ -491,21 +574,35 @@ struct AddJumpRecordView: View {
             showError = true
             return
         }
-        saveJumpRecord(height: height, flightTime: flight)
-        flightTimeInput = ""
+        if saveJumpRecord(height: height, flightTime: flight) {
+            flightTimeInput = ""
+        }
     }
 
-    private func saveJumpRecord(height: Double, flightTime: Double?) {
-        let trimmedContact = contactTimeInput.trimmingCharacters(in: .whitespacesAndNewlines)
+    @discardableResult
+    private func saveJumpRecord(height: Double, flightTime: Double?) -> Bool {
+        let jump = selectedJump
         let parsedContact: Double?
-        if trimmedContact.isEmpty {
-            parsedContact = nil
-        } else if let value = SprintStopwatch.parseDecimal(trimmedContact), value > 0 {
-            parsedContact = value
+
+        if let groundJump = jump as? any GroundContactJump {
+            let trimmedContact = contactTimeInput.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmedContact.isEmpty {
+                if jump is any RSIMeasurableJump {
+                    errorMessage = "Введіть час контакту із землею (більше 0 с) для розрахунку RSI."
+                    showError = true
+                    return false
+                }
+                parsedContact = nil
+            } else if let value = SprintStopwatch.parseDecimal(trimmedContact),
+                      groundJump.isValidContactTime(value) {
+                parsedContact = value
+            } else {
+                errorMessage = "Введіть коректний час контакту в секундах."
+                showError = true
+                return false
+            }
         } else {
-            errorMessage = "Введіть коректний час контакту в секундах."
-            showError = true
-            return
+            parsedContact = nil
         }
 
         let trimmedNotes = notesInput.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -513,7 +610,7 @@ struct AddJumpRecordView: View {
             date: Date(),
             id: UUID(),
             height: height,
-            type: jumpTypeInput,
+            jump: jump,
             flightTime: flightTime,
             contactTime: parsedContact,
             notes: trimmedNotes.isEmpty ? nil : trimmedNotes
@@ -524,6 +621,7 @@ struct AddJumpRecordView: View {
 
         contactTimeInput = ""
         notesInput = ""
+        return true
     }
 
     private func saveBodyWeight() {

@@ -14,7 +14,7 @@ struct ProgressDashboardView: View {
     @State private var selectedPeriod: ProgressPeriod = .month
     @State private var selectedWorkoutMetric: WorkoutChartMetric = .volume
     @State private var selectedExerciseName: String = ""
-    @State private var selectedJumpType: JumpType = .contermovementJump
+    @State private var selectedJumpID: String = JumpRegistry.defaultJump.id
     @State private var selectedJumpMetric: JumpChartMetric = .height
     @State private var selectedSprintDistance: Double = 30
     @State private var selectedSprintMetric: SprintChartMetric = .time
@@ -27,6 +27,14 @@ struct ProgressDashboardView: View {
 
     private let summarySprintDistances: [Double] = [10, 30, 60, 100]
 
+    private var availableJumps: [any JumpProtocol] {
+        JumpRegistry.allJumps
+    }
+
+    private var selectedJump: any JumpProtocol {
+        JumpRegistry.jump(forID: selectedJumpID)
+    }
+
     private var currentProfile: AthleteProfile? {
         profiles.first
     }
@@ -35,8 +43,28 @@ struct ProgressDashboardView: View {
         currentProfile?.bodyWeightKg
     }
 
+    private var availableJumpMetrics: [JumpChartMetric] {
+        JumpChartMetric.availableMetrics(for: selectedJump)
+    }
+
+    private var activeJumpMetric: JumpChartMetric {
+        JumpChartMetric.normalizedMetric(selectedJumpMetric, for: selectedJump)
+    }
+
+    private var jumpSelectionBinding: Binding<String> {
+        Binding(
+            get: { selectedJumpID },
+            set: { newJumpID in
+                selectedJumpID = newJumpID
+                let jump = JumpRegistry.jump(forID: newJumpID)
+                selectedJumpMetric = JumpChartMetric.normalizedMetric(selectedJumpMetric, for: jump)
+            }
+        )
+    }
+
     private var filteredJumps: [JumpRecord] {
-        let typeFiltered = jumpRecords.filter { $0.type == selectedJumpType }
+        let currentJumpID = selectedJump.id
+        let typeFiltered = jumpRecords.filter { $0.jumpDefinition.id == currentJumpID }
         guard let startDate = selectedPeriod.startDate else {
             return typeFiltered
         }
@@ -59,8 +87,8 @@ struct ProgressDashboardView: View {
         return distanceFiltered.filter { $0.date >= startDate }
     }
 
-    private var jumpPRs: [JumpType: JumpRecord] {
-        JumpAnalytics.personalRecordsByType(from: jumpRecords)
+    private var jumpPRsByID: [String: JumpRecord] {
+        JumpAnalytics.personalRecordsByJumpID(from: jumpRecords)
     }
 
     private var cnsReadiness: CNSReadinessSummary? {
@@ -125,6 +153,11 @@ struct ProgressDashboardView: View {
                     weightInput = String(format: "%.1f", weight)
                 }
                 syncSelectedExerciseIfNeeded()
+                selectedJumpMetric = JumpChartMetric.normalizedMetric(selectedJumpMetric, for: selectedJump)
+            }
+            .onChange(of: selectedJumpID) { _, newJumpID in
+                let jump = JumpRegistry.jump(forID: newJumpID)
+                selectedJumpMetric = JumpChartMetric.normalizedMetric(selectedJumpMetric, for: jump)
             }
             .onChange(of: availableExerciseNames) { _, _ in
                 syncSelectedExerciseIfNeeded()
@@ -197,17 +230,26 @@ struct ProgressDashboardView: View {
                     ],
                     spacing: 8
                 ) {
-                    ForEach(JumpType.allCases) { type in
-                        let record = jumpPRs[type]
+                    ForEach(availableJumps, id: \.id) { jump in
+                        let record = jumpPRsByID[jump.id]
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(type.shortName)
+                            Text(jump.shortName)
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(.secondary)
+
                             if let record {
-                                Text(String(format: "%.1f см", record.height))
-                                    .font(.headline.monospacedDigit())
+                                // Перевірка за інтерфейсом: виводимо або RSI, або висоту стрибка
+                                if let rsiJump = jump as? any RSIMeasurableJump {
+                                    Text(rsiJump.formattedPrimaryMetric(for: record))
+                                        .font(.headline.monospacedDigit())
+                                        .foregroundStyle(.indigo)
+                                } else {
+                                    Text(jump.formattedPrimaryMetric(for: record))
+                                        .font(.headline.monospacedDigit())
+                                }
+
                                 if let bodyWeightKg,
-                                   let watts = record.peakPowerWatts(bodyWeightKg: bodyWeightKg) {
+                                   let watts = jump.peakPowerWatts(heightCm: record.height, bodyWeightKg: bodyWeightKg) {
                                     Text("\(Int(watts.rounded())) Вт")
                                         .font(.caption2.monospacedDigit())
                                         .foregroundStyle(.secondary)
@@ -405,27 +447,29 @@ struct ProgressDashboardView: View {
 
     private var jumpProgressChartSection: some View {
         Section("Динаміка стрибків") {
-            Picker("Тип стрибка", selection: $selectedJumpType) {
-                ForEach(JumpType.allCases) { type in
-                    Text(type.shortName).tag(type)
+            let currentJump = selectedJump
+
+            Picker("Тип стрибка", selection: jumpSelectionBinding) {
+                ForEach(availableJumps, id: \.id) { jump in
+                    Text(jump.shortName).tag(jump.id)
                 }
             }
             .pickerStyle(.segmented)
 
             Picker("Метрика", selection: $selectedJumpMetric) {
-                ForEach(JumpChartMetric.allCases) { metric in
+                ForEach(availableJumpMetrics) { metric in
                     Text(metric.rawValue).tag(metric)
                 }
             }
             .pickerStyle(.segmented)
 
-            switch selectedJumpMetric {
+            switch activeJumpMetric {
             case .height:
                 if filteredJumps.isEmpty {
                     ContentUnavailableView(
                         "Немає даних для графіка",
                         systemImage: "chart.xyaxis.line",
-                        description: Text("За обраний період немає записів \(selectedJumpType.shortName).")
+                        description: Text("За обраний період немає записів \(currentJump.shortName).")
                     )
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
@@ -468,18 +512,21 @@ struct ProgressDashboardView: View {
                 }
 
             case .rsi:
-                let rsiRecords = filteredJumps.filter { $0.rsi != nil }
+                let rsiJump = currentJump as? any RSIMeasurableJump
+                let rsiRecords = filteredJumps.filter { record in
+                    rsiJump?.rsi(for: record) != nil
+                }
                 if rsiRecords.isEmpty {
                     ContentUnavailableView(
                         "Немає даних RSI",
                         systemImage: "timer",
-                        description: Text("Додайте час контакту до записів \(selectedJumpType.shortName), щоб бачити динаміку RSI.")
+                        description: Text("Додайте час контакту із землею до записів \(currentJump.shortName), щоб бачити динаміку RSI.")
                     )
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
                 } else {
                     Chart(rsiRecords) { record in
-                        let rsiValue = record.rsi ?? 0
+                        let rsiValue = rsiJump?.rsi(for: record) ?? 0
                         AreaMark(
                             x: .value("Дата", record.date),
                             y: .value("RSI", rsiValue)
@@ -504,7 +551,7 @@ struct ProgressDashboardView: View {
                     .frame(height: 200)
                     .padding(.vertical, 6)
 
-                    if let maxRSI = rsiRecords.compactMap(\.rsi).max() {
+                    if let maxRSI = rsiRecords.compactMap({ rsiJump?.rsi(for: $0) }).max() {
                         HStack {
                             Text("Максимальний RSI за період:")
                                 .font(.caption)
@@ -519,19 +566,19 @@ struct ProgressDashboardView: View {
             case .peakPower:
                 if let bodyWeightKg {
                     let powerRecords = filteredJumps.filter {
-                        $0.peakPowerWatts(bodyWeightKg: bodyWeightKg) != nil
+                        currentJump.peakPowerWatts(heightCm: $0.height, bodyWeightKg: bodyWeightKg) != nil
                     }
                     if powerRecords.isEmpty {
                         ContentUnavailableView(
                             "Немає даних для графіка",
                             systemImage: "bolt.slash",
-                            description: Text("За обраний період немає записів \(selectedJumpType.shortName).")
+                            description: Text("За обраний період немає записів \(currentJump.shortName).")
                         )
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                     } else {
                         Chart(powerRecords) { record in
-                            let watts = record.peakPowerWatts(bodyWeightKg: bodyWeightKg) ?? 0
+                            let watts = currentJump.peakPowerWatts(heightCm: record.height, bodyWeightKg: bodyWeightKg) ?? 0
                             AreaMark(
                                 x: .value("Дата", record.date),
                                 y: .value("Потужність (Вт)", watts)
@@ -557,7 +604,7 @@ struct ProgressDashboardView: View {
                         .padding(.vertical, 6)
 
                         let maxWatts = powerRecords
-                            .compactMap { $0.peakPowerWatts(bodyWeightKg: bodyWeightKg) }
+                            .compactMap { currentJump.peakPowerWatts(heightCm: $0.height, bodyWeightKg: bodyWeightKg) }
                             .max()
                         if let maxWatts {
                             HStack {
@@ -777,7 +824,8 @@ struct ProgressDashboardView: View {
                 JumpRecord.self,
                 Template.self,
                 SprintRecord.self,
-                AthleteProfile.self
+                AthleteProfile.self,
+                CustomExercise.self
             ],
             inMemory: true
         )

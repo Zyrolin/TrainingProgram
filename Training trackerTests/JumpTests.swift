@@ -1,4 +1,5 @@
 import Foundation
+import SwiftData
 import Testing
 @testable import Training_tracker
 
@@ -14,45 +15,132 @@ struct JumpTests {
         #expect(JumpRecord.heightFromFlightTime(-0.4) == 0)
     }
 
-    @Test func rsiComputesMetersPerContactSecondAndGuardsInvalidValues() {
-        let validJump = JumpRecord(height: 45.0, type: .dropJump, contactTime: 0.20)
-        #expect(validJump.rsi != nil)
-        #expect(abs((validJump.rsi ?? 0) - 2.25) < 0.0001)
+    @Test func rsiComputesOnlyForRSIMeasurableGroundContactJumpsAndGuardsInvalidValues() {
+        let validDropJump = JumpRecord(height: 45.0, jump: DropJump(), contactTime: 0.20)
+        #expect(validDropJump.rsi != nil)
+        #expect(abs((validDropJump.rsi ?? 0) - 2.25) < 0.0001)
 
-        let noContact = JumpRecord(height: 45.0, type: .dropJump, contactTime: nil)
+        let noContact = JumpRecord(height: 45.0, jump: DropJump(), contactTime: nil)
         #expect(noContact.rsi == nil)
 
-        let zeroContact = JumpRecord(height: 45.0, type: .dropJump, contactTime: 0)
+        let zeroContact = JumpRecord(height: 45.0, jump: DropJump(), contactTime: 0)
         #expect(zeroContact.rsi == nil)
+
+        // Звичайні стрибки без попереднього приземлення не підписані під RSIMeasurableJump -> rsi завжди nil
+        let cmjWithStrayContact = JumpRecord(height: 45.0, type: .contermovementJump, contactTime: 0.20)
+        #expect(cmjWithStrayContact.rsi == nil)
+
+        let convenienceCMJ = JumpRecord(height: 45.0, jump: CountermovementJump(), contactTime: 0.20)
+        #expect(convenienceCMJ.contactTime == nil)
+        #expect(convenienceCMJ.rsi == nil)
     }
 
-    @Test func sayersPeakPowerUsesJumpTypeCoefficients() {
-        let sj = JumpRecord(height: 40, type: .squatJump)
+    @Test func jumpInterfacesSeparateGroundContactAndNonContactJumps() {
+        let sj: any JumpProtocol = SquatJump()
+        let cmj: any JumpProtocol = CountermovementJump()
+        let box: any JumpProtocol = BoxJump()
+        let dj: any JumpProtocol = DropJump()
+
+        #expect(!JumpRegistry.isGroundContactJump(sj))
+        #expect(!JumpRegistry.isGroundContactJump(cmj))
+        #expect(!JumpRegistry.isGroundContactJump(box))
+        #expect(JumpRegistry.isGroundContactJump(dj))
+
+        #expect(JumpRegistry.rsiJump(from: sj) == nil)
+        #expect(JumpRegistry.rsiJump(from: cmj) == nil)
+        #expect(JumpRegistry.rsiJump(from: box) == nil)
+        #expect(JumpRegistry.rsiJump(from: dj) != nil)
+
+        // Перевірка взаємовиключного форматування основного показника: або RSI, або висота (см)
+        let djRecord = JumpRecord(height: 45.0, jump: dj, contactTime: 0.20)
+        let djWithoutContact = JumpRecord(height: 45.0, type: .dropJump, contactTime: nil)
+        let cmjRecord = JumpRecord(height: 48.4, jump: cmj)
+
+        #expect(djRecord.formattedPrimaryResult == "RSI 2.25")
+        #expect(djWithoutContact.formattedPrimaryResult == "RSI —")
+        #expect(cmjRecord.formattedPrimaryResult == "48.4 см")
+
+        // Зміна виду стрибка з DJ на CMJ очищує contactTime
+        djRecord.applyJumpDefinition(cmj)
+        #expect(djRecord.contactTime == nil)
+        #expect(djRecord.formattedPrimaryResult == "45.0 см")
+    }
+
+    @Test func chartMetricsSwitchBetweenRSIAndHeightBasedOnJumpInterface() {
+        let dj = DropJump()
+        let cmj = CountermovementJump()
+        let sj = SquatJump()
+        let box = BoxJump()
+
+        #expect(JumpChartMetric.availableMetrics(for: dj) == [.rsi, .peakPower])
+        #expect(JumpChartMetric.normalizedMetric(.height, for: dj) == .rsi)
+        #expect(JumpChartMetric.normalizedMetric(.peakPower, for: dj) == .peakPower)
+
+        for nonContactJump: any JumpProtocol in [sj, cmj, box] {
+            #expect(JumpChartMetric.availableMetrics(for: nonContactJump) == [.height, .peakPower])
+            #expect(JumpChartMetric.normalizedMetric(.rsi, for: nonContactJump) == .height)
+            #expect(JumpChartMetric.normalizedMetric(.peakPower, for: nonContactJump) == .peakPower)
+        }
+
+        #expect(JumpChartMetric.allCases.count == 3)
+    }
+
+    @Test func sayersPeakPowerUsesPolymorphicJumpProtocolCoefficients() {
+        let sj = JumpRecord(height: 40, jump: SquatJump())
         // 51.9 * 40 + 48.9 * 75 - 2007 = 2076 + 3667.5 - 2007 = 3736.5
         #expect(abs((sj.peakPowerWatts(bodyWeightKg: 75) ?? 0) - 3736.5) < 0.01)
 
-        let cmj = JumpRecord(height: 45, type: .contermovementJump)
+        let cmj = JumpRecord(height: 45, jump: CountermovementJump())
         // 60.7 * 45 + 45.3 * 75 - 2055 = 2731.5 + 3397.5 - 2055 = 4074.0
         #expect(abs((cmj.peakPowerWatts(bodyWeightKg: 75) ?? 0) - 4074.0) < 0.01)
 
         #expect(cmj.peakPowerWatts(bodyWeightKg: 0) == nil)
-        #expect(JumpRecord(height: 0, type: .contermovementJump).peakPowerWatts(bodyWeightKg: 75) == nil)
+        #expect(JumpRecord(height: 0, jump: CountermovementJump()).peakPowerWatts(bodyWeightKg: 75) == nil)
     }
 
-    @Test func personalRecordsByTypePicksHighestJumpForEachType() {
+    @Test func personalRecordsPickHighestHeightForStandardJumpsAndHighestRSIForGroundContactJumps() {
+        let lowerHeightBetterRSI = JumpRecord(height: 40, jump: DropJump(), contactTime: 0.16) // RSI = 2.50
+        let higherHeightLowerRSI = JumpRecord(height: 44, jump: DropJump(), contactTime: 0.25) // RSI = 1.76
+
         let records = [
-            JumpRecord(height: 40, type: .squatJump),
-            JumpRecord(height: 44.5, type: .squatJump),
-            JumpRecord(height: 48, type: .contermovementJump),
-            JumpRecord(height: 51, type: .contermovementJump),
-            JumpRecord(height: 60, type: .boxJump)
+            JumpRecord(height: 40, jump: SquatJump()),
+            JumpRecord(height: 44.5, jump: SquatJump()),
+            JumpRecord(height: 48, jump: CountermovementJump()),
+            JumpRecord(height: 51, jump: CountermovementJump()),
+            JumpRecord(height: 60, jump: BoxJump()),
+            higherHeightLowerRSI,
+            lowerHeightBetterRSI
         ]
 
         let prs = JumpAnalytics.personalRecordsByType(from: records)
         #expect(prs[.squatJump]?.height == 44.5)
         #expect(prs[.contermovementJump]?.height == 51)
         #expect(prs[.boxJump]?.height == 60)
-        #expect(prs[.dropJump] == nil)
+        #expect(prs[.dropJump]?.id == lowerHeightBetterRSI.id)
+        #expect(abs((prs[.dropJump]?.rsi ?? 0) - 2.50) < 0.0001)
+    }
+
+    @Test func customJumpTypesCanBeAddedViaProtocolsWithoutChangingAnalyticsOrChartLogic() {
+        let pogo = PogoTestJump()
+        let singleLeg = SingleLegTestJump()
+        let extendedRegistry: [any JumpProtocol] = JumpRegistry.allJumps + [pogo, singleLeg]
+
+        let pogo1 = JumpRecord(height: 30, jump: pogo, contactTime: 0.15) // RSI 2.00
+        let pogo2 = JumpRecord(height: 33, jump: pogo, contactTime: 0.15) // RSI 2.20
+        let sl1 = JumpRecord(height: 28, jump: singleLeg)
+        let sl2 = JumpRecord(height: 31.5, jump: singleLeg)
+
+        #expect(JumpChartMetric.availableMetrics(for: pogo) == [.rsi, .peakPower])
+        #expect(JumpChartMetric.availableMetrics(for: singleLeg) == [.height, .peakPower])
+        #expect(pogo.formattedPrimaryMetric(for: pogo2) == "RSI 2.20")
+        #expect(singleLeg.formattedPrimaryMetric(for: sl2) == "31.5 см")
+
+        let prs = JumpAnalytics.personalRecordsByJumpID(
+            from: [pogo1, pogo2, sl1, sl2],
+            registeredJumps: extendedRegistry
+        )
+        #expect(prs[pogo.id]?.id == pogo2.id)
+        #expect(prs[singleLeg.id]?.id == sl2.id)
     }
 
     @Test func cnsReadinessRequiresAtLeastTwoCMJRecords() {
@@ -132,7 +220,125 @@ struct JumpTests {
         #expect(filteredEUR?.bestCMJ == 48)
         #expect(filteredEUR?.level == .strengthDeficit)
         #expect(abs((filteredEUR?.ratio ?? 0) - 1.20) < 0.0001)
+    }
 
-        #expect(JumpChartMetric.allCases.count == 3)
+    @Test func jumpRecordLightweightMigrationPreservesLegacyRecordsAndResolvesJumpDefinitions() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("JumpRecordMigration-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let storeURL = tempDir.appendingPathComponent("TrainingTracker.store")
+        let legacyCMJID = UUID()
+        let legacyDJID = UUID()
+
+        do {
+            let legacySchema = Schema(versionedSchema: LegacyJumpRecordSchema.self)
+            let legacyConfig = ModelConfiguration(schema: legacySchema, url: storeURL)
+            let legacyContainer = try ModelContainer(for: legacySchema, configurations: [legacyConfig])
+            let legacyContext = legacyContainer.mainContext
+
+            legacyContext.insert(
+                LegacyJumpRecordSchema.JumpRecord(
+                    id: legacyCMJID,
+                    height: 50.5,
+                    type: .contermovementJump
+                )
+            )
+            legacyContext.insert(
+                LegacyJumpRecordSchema.JumpRecord(
+                    id: legacyDJID,
+                    height: 42.0,
+                    type: .dropJump,
+                    contactTime: 0.21
+                )
+            )
+            try legacyContext.save()
+        }
+
+        let currentSchema = Schema([
+            WorkoutRecord.self,
+            Exercise.self,
+            JumpRecord.self,
+            Template.self,
+            SprintRecord.self,
+            AthleteProfile.self,
+            CustomExercise.self
+        ])
+        let currentConfig = ModelConfiguration(schema: currentSchema, url: storeURL)
+        let migratedContainer = try ModelContainer(for: currentSchema, configurations: [currentConfig])
+        let migratedJumps = try migratedContainer.mainContext.fetch(FetchDescriptor<JumpRecord>())
+
+        #expect(migratedJumps.count == 2)
+
+        let migratedCMJ = try #require(migratedJumps.first(where: { $0.id == legacyCMJID }))
+        #expect(migratedCMJ.typeIdentifier == nil)
+        #expect(migratedCMJ.jumpDefinition.shortName == "CMJ")
+        #expect(!(migratedCMJ.jumpDefinition is any GroundContactJump))
+        #expect(migratedCMJ.formattedPrimaryResult == "50.5 см")
+
+        let migratedDJ = try #require(migratedJumps.first(where: { $0.id == legacyDJID }))
+        #expect(migratedDJ.jumpDefinition is any RSIMeasurableJump)
+        #expect(migratedDJ.formattedPrimaryResult == "RSI 2.00")
+    }
+}
+
+@MainActor
+private struct PogoTestJump: RSIMeasurableJump {
+    let id: String = "custom.pogo_jump"
+    let title: String = "Серійні стрибки Pogo"
+    let shortName: String = "Pogo"
+    let legacyJumpType: JumpType = .dropJump
+
+    func peakPowerWatts(heightCm: Double, bodyWeightKg: Double) -> Double? {
+        guard bodyWeightKg > 0, heightCm > 0 else { return nil }
+        return max(0, 60.7 * heightCm + 45.3 * bodyWeightKg - 2055.0)
+    }
+}
+
+@MainActor
+private struct SingleLegTestJump: JumpProtocol {
+    let id: String = "custom.single_leg_cmj"
+    let title: String = "Стрибок на одній нозі"
+    let shortName: String = "1L-CMJ"
+    let legacyJumpType: JumpType = .contermovementJump
+
+    func peakPowerWatts(heightCm: Double, bodyWeightKg: Double) -> Double? {
+        guard bodyWeightKg > 0, heightCm > 0 else { return nil }
+        return max(0, 60.7 * heightCm + 45.3 * bodyWeightKg - 2055.0)
+    }
+}
+
+private enum LegacyJumpRecordSchema: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(1, 0, 0) }
+    static var models: [any PersistentModel.Type] { [JumpRecord.self] }
+
+    @Model
+    final class JumpRecord {
+        var id: UUID
+        var date: Date
+        var height: Double
+        var type: JumpType
+        var flightTime: Double?
+        var contactTime: Double?
+        var notes: String?
+
+        init(
+            date: Date = Date(),
+            id: UUID = UUID(),
+            height: Double,
+            type: JumpType,
+            flightTime: Double? = nil,
+            contactTime: Double? = nil,
+            notes: String? = nil
+        ) {
+            self.date = date
+            self.id = id
+            self.height = height
+            self.type = type
+            self.flightTime = flightTime
+            self.contactTime = contactTime
+            self.notes = notes
+        }
     }
 }

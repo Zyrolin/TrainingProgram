@@ -3,6 +3,8 @@ import SwiftUI
 
 struct JumpVideoMeasurementSection: View {
     @Bindable var analyzer: JumpVideoAnalyzer
+    let selectedJump: any JumpProtocol
+    let contactTimeSeconds: Double?
     let bodyWeightKg: Double?
     let onSaveMeasurement: (_ heightCm: Double, _ flightTime: Double) -> Void
 
@@ -197,23 +199,40 @@ struct JumpVideoMeasurementSection: View {
                             .font(.headline.monospacedDigit())
                     }
                     Spacer()
-                    VStack(alignment: .trailing, spacing: 2) {
-                        Text("Розрахована висота")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Text(String(format: "%.1f см", heightCm))
-                            .font(.headline.monospacedDigit())
-                            .foregroundStyle(.blue)
+
+                    // Перевірка за інтерфейсом: для стрибків із контактом на землі виводимо RSI замість висоти
+                    if let rsiJump = selectedJump as? any RSIMeasurableJump {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("Розрахований RSI")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if let rsiValue = rsiJump.calculateRSI(heightCm: heightCm, contactTime: contactTimeSeconds) {
+                                Text(rsiJump.formattedRSI(rsiValue))
+                                    .font(.headline.monospacedDigit())
+                                    .foregroundStyle(.indigo)
+                            } else {
+                                Text("Вкажіть час контакту")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.orange)
+                            }
+                        }
+                    } else {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text("Розрахована висота")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(String(format: "%.1f см", heightCm))
+                                .font(.headline.monospacedDigit())
+                                .foregroundStyle(.blue)
+                        }
                     }
                 }
 
-                if let weight = bodyWeightKg, weight > 0 {
-                    let watts = (60.7 * heightCm) + (45.3 * weight) - 2055.0
-                    if watts > 0 {
-                        Text("Пікова потужність (Sayers): \(Int(watts.rounded())) Вт")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
+                if let weight = bodyWeightKg,
+                   let watts = selectedJump.peakPowerWatts(heightCm: heightCm, bodyWeightKg: weight) {
+                    Text("Пікова потужність (Sayers): \(Int(watts.rounded())) Вт")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
 
                 Button {
