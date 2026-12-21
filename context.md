@@ -15,18 +15,18 @@
 
 ## 2. Структура кодової бази (`Training tracker/`)
 - `App/`:
-  - `Training_trackerApp.swift` — точка входу, реєстрація `modelContainer` для 6 моделей.
+  - `Training_trackerApp.swift` — точка входу, реєстрація `modelContainer` для моделей SwiftData.
   - `Assets.xcassets/` — іконка додатку та `AccentColor`.
 - `Models/`:
   - `Entities/`:
     - `WorkoutRecord.swift` — силове тренування (`id`, `date`, `name`, `totalWeight`, `exercises` з `.cascade`, `calculateTotalWeight(for:)`, `recalculateTotalWeight()`).
     - `Exercise.swift` — вправа (`id`, `exerciseName`, `weight`, `sets`, `reps`).
     - `Template.swift` — шаблон тренування (`name`, `execrcises` з `.cascade`).
-    - `JumpRecord.swift` — запис стрибка (`id`, `date`, `height`, `type: JumpType`, `flightTime?`, `contactTime?`, `notes?`, обчислення `rsi`, `heightFromFlightTime`, `peakPowerWatts`).
+    - `JumpRecord.swift` — запис стрибка в SwiftData (`id`, `date`, `height`, `type: JumpType`, `flightTime?`, `contactTime?`, `notes?`, обчислення `rsi`, `heightFromFlightTime`, `peakPowerWatts`).
     - `SprintRecord.swift` — запис спринта (`id`, `date`, `distance`, `time`, `splits`, `splitDistances?`, `startType: SprintStartType`, `surface: SprintSurface`, `notes?`, обчислення швидкості `м/с` і `км/год`).
     - `AthleteProfile.swift` — профіль атлета (`id`, `bodyWeightKg?`, `updatedAt`, збереження ваги з валідацією та приховуванням клавіатури; в Етапі 3.5 розширюється опціональними полями `name: String? = nil` та `heightCm: Double? = nil` із синхронізацією з `HealthKit`).
   - `Enums/`:
-    - `JumpType.swift` — типи стрибків (`squatJump`, `contermovementJump`, `boxJump`, `dropJump`).
+    - `JumpType.swift` — збережений у БД тип стрибка (`squatJump`, `contermovementJump`, `boxJump`, `dropJump`).
     - `JumpMeasurementMode.swift` — режими вимірювання стрибка (`manual`, `flightTime`, `video`).
     - `JumpChartMetric.swift` — метрики графіка стрибків (`height`, `rsi`, `peakPower`).
     - `EURInterpretationLevel.swift` — інтерпретація індексу пружності `EUR` (`speedDeficit`, `balanced`, `strengthDeficit`).
@@ -39,6 +39,10 @@
     - `ProgressPeriod.swift` — періоди фільтрації аналітики (`week`, `month`, `threeMonths`, `allTime`).
     - `CNSReadinessLevel.swift` — рівні готовності ЦНС (`optimal`, `normal`, `mildFatigue`, `highFatigue`).
     - `BodyWeightSaveOutcome.swift` — результат збереження ваги атлета (`saved(Double)`, `invalidInput`).
+  - `Interfaces/` *(заплановано в Етапі 3.3)*:
+    - Базовий протокол `JumpProtocol` (заміна абстрактного класу стрибка, через який `any JumpProtocol` працює весь UI й аналітика), протокол стрибка з фазою приземлення чи затримкою на землі (`GroundContactJump`) та пов'язаний протокол розрахунку `RSI` (`RSIMeasurableJump`).
+  - `Jumps/` *(заплановано в Етапі 3.3)*:
+    - Конкретні структури стрибків (`SquatJump`, `CountermovementJump`, `BoxJump`, `DropJump` тощо), кожна в окремому файлі, які інкапсулюють назву, формулу потужності Sayers, критерій `PR` та підписуються під потрібні інтерфейси з `Models/Interfaces/`.
 - `Services/`:
   - `SprintStopwatch.swift` — `@Observable` секундомір на `CFAbsoluteTime`, спліти, форматування часу, `parseDecimal(_:)` (база для уніфікації ручного таймера між спринтами та часом польоту в стрибках на Етапі 3.4).
   - `SprintAudioStarter.swift` — `@Observable` аудіо-стартер (`AVSpeechSynthesizer` `uk-UA` + `AVAudioEngine` двочастотний сигнал 1450/2900 Гц).
@@ -78,6 +82,11 @@
 
 ## 3. Відомі нюанси схеми, UI та технічні деталі
 - **Історичні назви в SwiftData:** `JumpType.contermovementJump` та `Template.execrcises` містять одруківки, але їх не можна змінювати без `SchemaMigrationPlan`, щоб не зламати існуючі бази даних.
+- **Чому Protocol-Oriented архітектура стрибків (`protocol` + `struct`) краща за абстрактний клас (`Models/Interfaces/`, `Models/Jumps/`, Етап 3.3):**
+  - У Swift немає нативних `abstract class`, `struct` не підтримують спадкування класів, а спадкування `@Model`-класів у SwiftData недоступне на iOS `17.0+` і зламало б легку міграцію вже збережених `JumpRecord`.
+  - Тому роль «абстрактного базового класу» виконує базовий протокол `JumpProtocol` (`any JumpProtocol`), роль «підкласів» — окремі легкі value-type структури в `Models/Jumps/` (`SquatJump`, `CountermovementJump`, `BoxJump`, `DropJump`), а додаткові властивості (як-от приземлення/затримка на землі `GroundContactJump` та реактивний індекс `RSIMeasurableJump`) підключаються через композицію протоколів.
+  - Єдиний реєстр `JumpRegistry` мапить збережений ідентифікатор із `JumpRecord` (зокрема й історичні `JumpType.rawValue`) у відповідний екземпляр `any JumpProtocol`. Щоб додати новий вид стрибка, достатньо створити один новий файл-структуру в `Models/Jumps/` та додати його в `JumpRegistry` без редагування `switch`-конструкцій у `Views/` чи `Services/`.
+  - Поліморфна перевірка `jump as? any RSIMeasurableJump` (або `jump is any GroundContactJump`) визначає основну метрику екрана: для стрибків із контактом із землею (напр. `DJ`) виводити `RSI` замість висоти (в історії, `PR` та аналітиці), а для звичайних стрибків (`SJ`, `CMJ`, `Box`) — тільки висоту (`см`).
 - **Майбутнє розширення `AthleteProfile` + `HealthKit`:** при додаванні імені (`name: String? = nil`) та зросту (`heightCm: Double? = nil`) у `AthleteProfile` обов'язково оголошувати їх `Optional` зі значенням `= nil` на рівні властивості для легкої міграції SwiftData. Зріст і вага за замовчуванням синхронізуватимуться з Apple Health (`HKQuantityTypeIdentifier.height`, `.bodyMass`), але мають зберігати можливість ручного введення на випадок відсутності дозволу HealthKit (зокрема й на free Apple ID provisioning, де слід перевірити доступність capability `HealthKit`).
 - **Кнопки та `Stepper` усередині `List`/`Form`:** у SwiftUI декілька кнопок або тісно згрупованих `Stepper`-ів в одній комірці `List` (як у `DraftExerciseEditorRow` / `AddWorkoutView`) можуть накладатися візуально або конфліктувати за область натискання — інтерактивні кнопки в межах одного рядка потребують явного `.buttonStyle(.borderless)` / `.buttonStyle(.bordered)` та достатніх вертикальних відступів або розділення на окремі рядки.
 - **Офлайн-only архітектура та база вправ (Етап 3.3):** застосунок не містить мережевого коду, серверних БД, акаунтів чи `CloudKit`. SwiftData-контейнер має лишатися суто локальним (без iCloud-entitlement; за потреби явно `ModelConfiguration(cloudKitDatabase: .none)`). Вбудований каталог базових вправ планується як статичний каталог у бандлі (`Services/ExerciseCatalog.swift` або JSON-ресурс у `App/`), доступний одразу після встановлення без інтернету. Власні вправи користувача — окрема локальна `@Model` (наприклад, `CustomExercise` у `Models/Entities/`, категорія — enum у `Models/Enums/`), яку треба зареєструвати в `.modelContainer(for:)` у `Training_trackerApp.swift` і в усіх `#Preview`. Вбудовані вправи не копіювати в SwiftData при кожному запуску (або сидити ідемпотентно за стабільним ідентифікатором), щоб уникнути дублікатів; оновлення каталогу не повинно перезаписувати власні вправи.
