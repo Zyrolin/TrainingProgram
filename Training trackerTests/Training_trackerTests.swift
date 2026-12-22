@@ -98,6 +98,95 @@ struct Training_trackerTests {
         #expect(customExercises.first?.name == "Стрибки на тумбу з гантелями")
     }
 
+    @Test func starterDataSeederPopulatesEmptyStoreOnceAndDoesNotReseedAfterDeletion() throws {
+        let container = try makeInMemoryContainer()
+        let context = container.mainContext
+        let suiteName = "StarterDataSeederTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let now = Date()
+        let didSeed = StarterDataSeeder.seedIfNeeded(
+            in: context,
+            userDefaults: defaults,
+            seedKey: "test.seed.v1",
+            now: now
+        )
+        #expect(didSeed == true)
+
+        let workouts = try context.fetch(FetchDescriptor<WorkoutRecord>())
+        let templates = try context.fetch(FetchDescriptor<Template>())
+        let jumps = try context.fetch(FetchDescriptor<JumpRecord>())
+        let sprints = try context.fetch(FetchDescriptor<SprintRecord>())
+
+        #expect(workouts.count == 3)
+        #expect(workouts.allSatisfy { $0.totalWeight > 0 && !$0.exercises.isEmpty })
+        #expect(templates.count == 1)
+        #expect(templates.first?.execrcises.count == 3)
+        #expect(jumps.count == 5)
+        #expect(jumps.contains { $0.rsi != nil })
+        #expect(JumpAnalytics.cnsReadiness(from: jumps) != nil)
+        #expect(JumpAnalytics.eccentricUtilizationRatio(from: jumps) != nil)
+        #expect(sprints.count == 3)
+        #expect(sprints.allSatisfy { !$0.splits.isEmpty && $0.splitDistances != nil })
+
+        // Видалення всіх тренувань не зачіпає вправи стартового шаблону і не викликає повторного засівання
+        for workout in workouts {
+            context.delete(workout)
+        }
+        for jump in jumps {
+            context.delete(jump)
+        }
+        for sprint in sprints {
+            context.delete(sprint)
+        }
+        try context.save()
+
+        #expect(try context.fetch(FetchDescriptor<Template>()).first?.execrcises.count == 3)
+
+        let didSeedAgain = StarterDataSeeder.seedIfNeeded(
+            in: context,
+            userDefaults: defaults,
+            seedKey: "test.seed.v1",
+            now: now
+        )
+        #expect(didSeedAgain == false)
+        #expect(try context.fetch(FetchDescriptor<WorkoutRecord>()).isEmpty)
+        #expect(try context.fetch(FetchDescriptor<JumpRecord>()).isEmpty)
+        #expect(try context.fetch(FetchDescriptor<SprintRecord>()).isEmpty)
+    }
+
+    @Test func starterDataSeederSkipsNonEmptyCategoriesWithoutOverwritingUserRecords() throws {
+        let container = try makeInMemoryContainer()
+        let context = container.mainContext
+        let suiteName = "StarterDataSeederPartialTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let existingWorkout = WorkoutRecord(
+            exercises: [Exercise(exerciseName: "Класична станова тяга", weight: 140, sets: 3, reps: 3)],
+            name: "Моє власне тренування"
+        )
+        context.insert(existingWorkout)
+        try context.save()
+
+        let didSeed = StarterDataSeeder.seedIfNeeded(
+            in: context,
+            userDefaults: defaults,
+            seedKey: "test.seed.partial.v1"
+        )
+        #expect(didSeed == true)
+
+        let workouts = try context.fetch(FetchDescriptor<WorkoutRecord>())
+        let jumps = try context.fetch(FetchDescriptor<JumpRecord>())
+        let sprints = try context.fetch(FetchDescriptor<SprintRecord>())
+
+        #expect(workouts.count == 1)
+        #expect(workouts.first?.name == "Моє власне тренування")
+        #expect(jumps.count == 5)
+        #expect(sprints.count == 3)
+    }
+
     @Test func bodyWeightParsingRejectsEmptyAndInvalidInputs() {
         #expect(AthleteProfile.parseBodyWeight("") == nil)
         #expect(AthleteProfile.parseBodyWeight("   \n\t ") == nil)

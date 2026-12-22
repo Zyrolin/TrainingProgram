@@ -15,7 +15,7 @@
 
 ## 2. Структура кодової бази (`Training tracker/`)
 - `App/`:
-  - `Training_trackerApp.swift` — точка входу, реєстрація локального офлайн `modelContainer` (`ModelConfiguration(cloudKitDatabase: .none)`) для всіх моделей SwiftData.
+  - `Training_trackerApp.swift` — точка входу, реєстрація локального офлайн `modelContainer` (`ModelConfiguration(cloudKitDatabase: .none)`) для всіх моделей SwiftData та виклик `StarterDataSeeder.seedIfNeeded(in:)`.
   - `BuiltInExercises.json` — вшитий у бандл JSON-каталог 53 базових силових та легкоатлетичних вправ українською мовою (з категоріями та пошуковими аліасами).
   - `Assets.xcassets/` — іконка додатку та `AccentColor`.
 - `Models/`:
@@ -53,6 +53,7 @@
     - `BoxJump.swift` — стрибок на ящик (`Box`).
     - `DropJump.swift` — стрибок у глибину (`DJ`, реалізує `RSIMeasurableJump`).
 - `Services/`:
+  - `StarterDataSeeder.swift` — одноразове ідемпотентне заповнення порожніх таблиць базовими стартовими записами (`WorkoutRecord`, `Template`, `JumpRecord`, `SprintRecord`) при першому запуску без перезапису наявних записів користувача і без повторного відновлення після видалення (`UserDefaults`).
   - `CatalogExerciseItem.swift` — `Codable`-елемент каталогу вправ (декодується з `BuiltInExercises.json` або створюється з локальної `CustomExercise`).
   - `ExerciseCatalog.swift` — завантаження вбудованих вправ із `App/BuiltInExercises.json`, об'єднання з `CustomExercise`, пошук/фільтрація та захист від дублікатів.
   - `JumpRegistry.swift` — єдиний реєстр усіх зареєстрованих видів стрибків (`allJumps`, пошук за `id`, `JumpType` і `JumpRecord`, перевірки `isGroundContactJump` та `rsiJump`).

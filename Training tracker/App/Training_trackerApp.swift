@@ -3,7 +3,9 @@ import SwiftUI
 
 @main
 struct Training_trackerApp: App {
-    private let sharedModelContainer: ModelContainer = {
+    private let sharedModelContainer: ModelContainer
+
+    init() {
         let schema = Schema([
             WorkoutRecord.self,
             Exercise.self,
@@ -19,11 +21,13 @@ struct Training_trackerApp: App {
             cloudKitDatabase: .none
         )
         do {
-            return try ModelContainer(for: schema, configurations: [configuration])
+            let container = try ModelContainer(for: schema, configurations: [configuration])
+            StarterDataSeeder.seedIfNeeded(in: container.mainContext)
+            self.sharedModelContainer = container
         } catch {
             fatalError("Не вдалося ініціалізувати локальний контейнер SwiftData: \(error)")
         }
-    }()
+    }
 
     var body: some Scene {
         WindowGroup {
