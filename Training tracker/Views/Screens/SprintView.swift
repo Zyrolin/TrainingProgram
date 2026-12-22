@@ -6,8 +6,10 @@ struct SprintView: View {
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \SprintRecord.date, order: .reverse) private var sprints: [SprintRecord]
 
+    @State private var measurementMode: SprintMeasurementMode = .stopwatch
     @State private var stopwatch = SprintStopwatch()
     @State private var audioStarter = SprintAudioStarter()
+    @State private var videoAnalyzer = SprintVideoAnalyzer()
 
     @State private var selectedPresetDistance: Double? = 30
     @State private var customDistanceInput: String = ""
@@ -84,8 +86,8 @@ struct SprintView: View {
         NavigationStack {
             List {
                 setupSection
-                stopwatchSection
-                if !stopwatch.splits.isEmpty {
+                measurementSection
+                if measurementMode == .stopwatch && !stopwatch.splits.isEmpty {
                     liveSplitsSection
                 }
                 historySection
@@ -98,7 +100,7 @@ struct SprintView: View {
                     } label: {
                         Label("Ручний ввід", systemImage: "plus.circle")
                     }
-                    .disabled(stopwatch.state == .running || audioStarter.isRunning)
+                    .disabled(stopwatch.isRunning || audioStarter.isRunning)
                 }
             }
             .sheet(isPresented: $showManualEntry) {
@@ -186,13 +188,13 @@ struct SprintView: View {
                         .buttonStyle(.plain)
                     }
                 }
-                .disabled(stopwatch.state == .running || audioStarter.isRunning)
+                .disabled(stopwatch.isRunning || audioStarter.isRunning)
 
                 if selectedPresetDistance == nil {
                     TextField("Введіть дистанцію (м)", text: $customDistanceInput)
                         .keyboardType(.decimalPad)
                         .textFieldStyle(.roundedBorder)
-                        .disabled(stopwatch.state == .running || audioStarter.isRunning)
+                        .disabled(stopwatch.isRunning || audioStarter.isRunning)
                 }
             }
             .padding(.vertical, 4)
@@ -202,80 +204,107 @@ struct SprintView: View {
                     Text(type.rawValue).tag(type)
                 }
             }
-            .disabled(stopwatch.state == .running || audioStarter.isRunning)
+            .disabled(stopwatch.isRunning || audioStarter.isRunning)
 
             Picker("Покриття", selection: $surface) {
                 ForEach(SprintSurface.allCases) { item in
                     Text(item.rawValue).tag(item)
                 }
             }
-            .disabled(stopwatch.state == .running || audioStarter.isRunning)
+            .disabled(stopwatch.isRunning || audioStarter.isRunning)
         } header: {
             Text("Параметри забігу")
         }
     }
 
-    // MARK: - Секундомір
+    // MARK: - Замір забігу (Секундомір або Відео)
 
-    private var stopwatchSection: some View {
+    private var measurementSection: some View {
         Section {
-            Toggle(isOn: $isAudioStartEnabled) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Аудіо-старт")
-                        .fontWeight(.medium)
-                    Text("«На старт» → «Увага» → випадкова пауза 1.2–2.5 с → сигнал")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            Picker("Режим заміру", selection: $measurementMode) {
+                ForEach(SprintMeasurementMode.allCases) { mode in
+                    Text(mode.rawValue).tag(mode)
                 }
             }
-            .disabled(stopwatch.state != .idle || audioStarter.isRunning)
+            .pickerStyle(.segmented)
+            .disabled(stopwatch.isRunning || audioStarter.isRunning)
 
-            VStack(spacing: 14) {
-                if audioStarter.isRunning {
-                    Text(audioStarter.phase.statusText)
-                        .font(.headline)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 6)
-                        .background(phaseColor.opacity(0.16), in: Capsule())
-                        .foregroundStyle(phaseColor)
-                }
-
-                TimelineView(
-                    .animation(minimumInterval: 1.0 / 60.0, paused: stopwatch.state != .running)
-                ) { _ in
-                    let elapsed = stopwatch.elapsedTime()
-                    Text(SprintStopwatch.formatTime(elapsed))
-                        .font(.system(size: 54, weight: .bold, design: .monospaced))
-                        .monospacedDigit()
-                        .foregroundStyle(stopwatchColor)
-                        .frame(maxWidth: .infinity, alignment: .center)
-                }
-
-                if stopwatch.state == .finished,
-                   let distance = activeDistance,
-                   distance > 0,
-                   stopwatch.finalElapsed > 0 {
-                    let speedMPS = distance / stopwatch.finalElapsed
-                    HStack(spacing: 16) {
-                        Label(
-                            String(format: "%.2f м/с", speedMPS),
-                            systemImage: "speedometer"
-                        )
-                        Label(
-                            String(format: "%.1f км/год", speedMPS * 3.6),
-                            systemImage: "bolt.fill"
-                        )
+            switch measurementMode {
+            case .stopwatch:
+                stopwatchContent
+            case .video:
+                SprintVideoMeasurementSection(
+                    analyzer: videoAnalyzer,
+                    activeDistance: activeDistance,
+                    splitDistancesInput: $splitDistancesInput,
+                    runNotes: $runNotes
+                ) { elapsed, splits in
+                    if saveSprintRun(elapsed: elapsed, splits: splits) {
+                        videoAnalyzer.resetMarkers()
                     }
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.blue)
                 }
-
-                stopwatchControls
             }
-            .padding(.vertical, 8)
         } header: {
-            Text("Секундомір")
+            Text(measurementMode == .stopwatch ? "Секундомір" : "Відеоаналіз забігу")
         }
+    }
+
+    @ViewBuilder
+    private var stopwatchContent: some View {
+        Toggle(isOn: $isAudioStartEnabled) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Аудіо-старт")
+                    .fontWeight(.medium)
+                Text("«На старт» → «Увага» → випадкова пауза 1.2–2.5 с → сигнал")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .disabled(stopwatch.state != .idle || audioStarter.isRunning)
+
+        VStack(spacing: 14) {
+            if audioStarter.isRunning {
+                Text(audioStarter.phase.statusText)
+                    .font(.headline)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 6)
+                    .background(phaseColor.opacity(0.16), in: Capsule())
+                    .foregroundStyle(phaseColor)
+            }
+
+            TimelineView(
+                .animation(minimumInterval: 1.0 / 60.0, paused: !stopwatch.isRunning)
+            ) { _ in
+                let elapsed = stopwatch.elapsedTime()
+                Text(SprintStopwatch.formatTime(elapsed))
+                    .font(.system(size: 54, weight: .bold, design: .monospaced))
+                    .monospacedDigit()
+                    .foregroundStyle(stopwatchColor)
+                    .frame(maxWidth: .infinity, alignment: .center)
+            }
+
+            if stopwatch.state == .finished,
+               let distance = activeDistance,
+               distance > 0,
+               stopwatch.finalElapsed > 0 {
+                let speedMPS = distance / stopwatch.finalElapsed
+                HStack(spacing: 16) {
+                    Label(
+                        String(format: "%.2f м/с", speedMPS),
+                        systemImage: "speedometer"
+                    )
+                    Label(
+                        String(format: "%.1f км/год", speedMPS * 3.6),
+                        systemImage: "bolt.fill"
+                    )
+                }
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.blue)
+            }
+
+            stopwatchControls
+        }
+        .padding(.vertical, 8)
     }
 
     @ViewBuilder
@@ -371,7 +400,9 @@ struct SprintView: View {
                         .buttonStyle(.bordered)
 
                         Button {
-                            saveStopwatchRun()
+                            if saveSprintRun(elapsed: stopwatch.finalElapsed, splits: stopwatch.splits) {
+                                stopwatch.reset()
+                            }
                         } label: {
                             Label("Зберегти забіг", systemImage: "checkmark.circle.fill")
                                 .font(.headline)
@@ -438,7 +469,7 @@ struct SprintView: View {
                 ContentUnavailableView(
                     "Немає записаних забігів",
                     systemImage: "figure.run",
-                    description: Text("Запустіть секундомір або додайте результат вручну.")
+                    description: Text("Запустіть секундомір, проаналізуйте відео або додайте результат вручну.")
                 )
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
@@ -605,30 +636,30 @@ struct SprintView: View {
         }
     }
 
-    private func saveStopwatchRun() {
+    @discardableResult
+    private func saveSprintRun(elapsed: Double, splits: [Double]) -> Bool {
         guard let distance = activeDistance, distance > 0 else {
             alertMessage = "Вкажіть коректну дистанцію більше 0 м."
             showAlert = true
-            return
+            return false
         }
-        let elapsed = stopwatch.finalElapsed
         guard elapsed > 0 else {
             alertMessage = "Час забігу має бути більше 0 с."
             showAlert = true
-            return
+            return false
         }
 
         let trimmedSplitMarks = splitDistancesInput.trimmingCharacters(in: .whitespacesAndNewlines)
         var parsedSplitMarks: [Double]? = nil
-        if !trimmedSplitMarks.isEmpty && !stopwatch.splits.isEmpty {
+        if !trimmedSplitMarks.isEmpty && !splits.isEmpty {
             guard let marks = SprintAnalytics.parseSplitDistanceMarks(
                 trimmedSplitMarks,
-                expectedCount: stopwatch.splits.count,
+                expectedCount: splits.count,
                 totalDistance: distance
             ) else {
-                alertMessage = "Вкажіть \(stopwatch.splits.count) зростаючі відмітки дистанції (менші за \(Self.formatDistance(distance)) м) або залиште поле порожнім для рівного поділу."
+                alertMessage = "Вкажіть \(splits.count) зростаючі відмітки дистанції (менші за \(Self.formatDistance(distance)) м) або залиште поле порожнім для рівного поділу."
                 showAlert = true
-                return
+                return false
             }
             parsedSplitMarks = marks
         }
@@ -637,7 +668,7 @@ struct SprintView: View {
         let record = SprintRecord(
             distance: distance,
             time: elapsed,
-            splits: stopwatch.splits,
+            splits: splits,
             splitDistances: parsedSplitMarks,
             startType: startType,
             surface: surface,
@@ -647,9 +678,9 @@ struct SprintView: View {
         modelContext.insert(record)
         try? modelContext.save()
 
-        stopwatch.reset()
         runNotes = ""
         splitDistancesInput = ""
+        return true
     }
 
     private func deleteSprints(offsets: IndexSet) {

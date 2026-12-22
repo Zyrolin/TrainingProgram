@@ -16,7 +16,7 @@ struct AddJumpRecordView: View {
     @State private var contactTimeInput: String = ""
     @State private var notesInput: String = ""
 
-    @State private var quickTimerTakeoffTimestamp: CFAbsoluteTime?
+    @State private var flightStopwatch = SprintStopwatch()
     @State private var videoAnalyzer = JumpVideoAnalyzer()
 
     @State private var jumpRecordToEdit: JumpRecord?
@@ -95,6 +95,11 @@ struct AddJumpRecordView: View {
                             Label("Вага", systemImage: "scalemass")
                         }
                     }
+                }
+            }
+            .onChange(of: measurementMode) { _, _ in
+                if flightStopwatch.isRunning {
+                    flightStopwatch.reset()
                 }
             }
             .onChange(of: selectedJumpID) { _, newJumpID in
@@ -349,9 +354,9 @@ struct AddJumpRecordView: View {
     @ViewBuilder
     private func flightTimeModeContent(for jump: any JumpProtocol) -> some View {
         HStack(spacing: 10) {
-            if quickTimerTakeoffTimestamp == nil {
+            if !flightStopwatch.isRunning {
                 Button {
-                    quickTimerTakeoffTimestamp = CFAbsoluteTimeGetCurrent()
+                    flightStopwatch.start()
                 } label: {
                     Label("Відрив", systemImage: "arrow.up.circle.fill")
                         .frame(maxWidth: .infinity)
@@ -359,12 +364,16 @@ struct AddJumpRecordView: View {
                 .buttonStyle(.bordered)
                 .tint(.green)
             } else {
+                TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { _ in
+                    Text("\(SprintStopwatch.formatPreciseSeconds(flightStopwatch.elapsedTime())) с")
+                        .font(.headline.monospacedDigit())
+                        .foregroundStyle(.orange)
+                }
+
                 Button {
-                    if let start = quickTimerTakeoffTimestamp {
-                        let elapsed = max(0.01, CFAbsoluteTimeGetCurrent() - start)
-                        flightTimeInput = String(format: "%.3f", elapsed)
+                    if let elapsed = flightStopwatch.stopAndReset(minimumInterval: 0.01) {
+                        flightTimeInput = SprintStopwatch.formatPreciseSeconds(elapsed)
                     }
-                    quickTimerTakeoffTimestamp = nil
                 } label: {
                     Label("Приземлення", systemImage: "arrow.down.circle.fill")
                         .frame(maxWidth: .infinity)
@@ -418,7 +427,7 @@ struct AddJumpRecordView: View {
                 .frame(maxWidth: .infinity)
         }
         .buttonStyle(.borderedProminent)
-        .disabled(previewFlightHeightCm == nil)
+        .disabled(previewFlightHeightCm == nil || flightStopwatch.isRunning)
     }
 
     private var historySection: some View {

@@ -11,6 +11,10 @@ final class SprintStopwatch {
     private(set) var finalElapsed: TimeInterval = 0
     private(set) var splits: [Double] = []
 
+    var isRunning: Bool {
+        state == .running
+    }
+
     func start(at timestamp: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()) {
         startTimestamp = timestamp
         finalElapsed = 0
@@ -28,6 +32,20 @@ final class SprintStopwatch {
         guard state == .running, let startTimestamp else { return }
         finalElapsed = max(0, timestamp - startTimestamp)
         state = .finished
+    }
+
+    /// Зупиняє активний замір інтервалу (наприклад, час польоту стрибка «Відрив → Приземлення»),
+    /// повертає виміряний час не менший за `minimumInterval` та одразу скидає таймер у `.idle`.
+    @discardableResult
+    func stopAndReset(
+        minimumInterval: TimeInterval = 0,
+        at timestamp: CFAbsoluteTime = CFAbsoluteTimeGetCurrent()
+    ) -> TimeInterval? {
+        guard state == .running else { return nil }
+        stop(at: timestamp)
+        let measured = max(minimumInterval, finalElapsed)
+        reset()
+        return measured
     }
 
     func reset() {
@@ -58,6 +76,11 @@ final class SprintStopwatch {
             return String(format: "%d:%05.2f", minutes, remainder)
         }
         return String(format: "%05.2f", clamped)
+    }
+
+    /// Високоточне форматування коротких інтервалів у секундах із тисячними (`0.540`) — для часу польоту та кадрів відео.
+    static func formatPreciseSeconds(_ seconds: Double) -> String {
+        String(format: "%.3f", max(0, seconds))
     }
 
     /// Парсинг числа з урахуванням крапки та коми (актуально для української розкладки)

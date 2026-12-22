@@ -8,128 +8,16 @@ struct JumpVideoMeasurementSection: View {
     let bodyWeightKg: Double?
     let onSaveMeasurement: (_ heightCm: Double, _ flightTime: Double) -> Void
 
-    @State private var selectedVideoItem: PhotosPickerItem?
-
     var body: some View {
-        let hasVideo = analyzer.hasVideo
-        VStack(alignment: .leading, spacing: 12) {
-            PhotosPicker(
-                selection: $selectedVideoItem,
-                matching: .videos,
-                photoLibrary: .shared()
-            ) {
-                Label(
-                    hasVideo ? "Обрати інше відео" : "Вибрати відео стрибка",
-                    systemImage: "video.badge.plus"
-                )
-                .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-            .onChange(of: selectedVideoItem) { _, newItem in
-                guard let newItem else { return }
-                Task {
-                    await analyzer.loadVideo(from: newItem)
-                }
-            }
-
-            if analyzer.isLoadingVideo {
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text("Завантаження відео та кадрів...")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.vertical, 16)
-            } else if let error = analyzer.errorMessage {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            } else if analyzer.hasVideo {
-                videoFramePreview
-                timelineControls
-                markerButtons
-                measurementSummary
-            } else {
-                Text("Оберіть відео стрибка (бажано 60–240 к/с), прогорніть по кадрах та позначте момент відриву і приземлення.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var videoFramePreview: some View {
-        ZStack(alignment: .topLeading) {
-            if let image = analyzer.currentFrameImage {
-                Image(uiImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(maxWidth: .infinity)
-                    .frame(maxHeight: 280)
-                    .background(Color.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 12))
-            } else {
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.black.opacity(0.85))
-                    .frame(height: 220)
-                    .overlay {
-                        ProgressView()
-                            .tint(.white)
-                    }
-            }
-
-            HStack(spacing: 6) {
-                Text(String(format: "%.3f с", analyzer.currentTimeSeconds))
-                    .font(.caption.monospacedDigit().weight(.semibold))
-                Text("•")
-                Text("\(Int(analyzer.frameRate.rounded())) к/с")
-                    .font(.caption.monospacedDigit())
-                Text("•")
-                Text("Кадр \(analyzer.currentFrameIndex)/\(analyzer.totalFramesEstimate)")
-                    .font(.caption.monospacedDigit())
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(.ultraThinMaterial, in: Capsule())
-            .padding(8)
-        }
-    }
-
-    private var timelineControls: some View {
-        VStack(spacing: 8) {
-            Slider(
-                value: Binding(
-                    get: { analyzer.currentTimeSeconds },
-                    set: { analyzer.seek(to: $0) }
-                ),
-                in: 0...max(analyzer.durationSeconds, 0.01)
-            )
-
-            HStack(spacing: 8) {
-                Button("-5") {
-                    analyzer.stepFrames(-5)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-
-                Button("-1 кадр") {
-                    analyzer.stepFrames(-1)
-                }
-                .buttonStyle(.bordered)
-                .frame(maxWidth: .infinity)
-
-                Button("+1 кадр") {
-                    analyzer.stepFrames(1)
-                }
-                .buttonStyle(.bordered)
-                .frame(maxWidth: .infinity)
-
-                Button("+5") {
-                    analyzer.stepFrames(5)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-            }
+        VideoFrameScrubberSection(
+            scrubber: analyzer.scrubber,
+            pickButtonTitle: "Вибрати відео стрибка",
+            emptyHintText: "Оберіть відео стрибка (бажано 60–240 к/с), прогорніть по кадрах та позначте момент відриву і приземлення."
+        ) { item in
+            await analyzer.loadVideo(from: item)
+        } controlsContent: {
+            markerButtons
+            measurementSummary
         }
     }
 
@@ -142,7 +30,7 @@ struct JumpVideoMeasurementSection: View {
                     Text("Позначити відрив")
                         .font(.subheadline.weight(.semibold))
                     if let takeoff = analyzer.takeoffTime {
-                        Text(String(format: "%.3f с", takeoff))
+                        Text("\(SprintStopwatch.formatPreciseSeconds(takeoff)) с")
                             .font(.caption.monospacedDigit())
                     } else {
                         Text("Не задано")
@@ -163,7 +51,7 @@ struct JumpVideoMeasurementSection: View {
                     Text("Позначити приземлення")
                         .font(.subheadline.weight(.semibold))
                     if let landing = analyzer.landingTime {
-                        Text(String(format: "%.3f с", landing))
+                        Text("\(SprintStopwatch.formatPreciseSeconds(landing)) с")
                             .font(.caption.monospacedDigit())
                     } else {
                         Text("Не задано")
@@ -195,7 +83,7 @@ struct JumpVideoMeasurementSection: View {
                         Text("Час польоту")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Text(String(format: "%.3f с", flight))
+                        Text("\(SprintStopwatch.formatPreciseSeconds(flight)) с")
                             .font(.headline.monospacedDigit())
                     }
 

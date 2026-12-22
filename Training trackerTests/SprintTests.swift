@@ -6,10 +6,12 @@ import Testing
 @MainActor
 struct SprintTests {
 
-    @Test func stopwatchLifecycleSplitsAndElapsedTime() {
+    @Test func stopwatchLifecycleSplitsElapsedTimeAndUnifiedIntervalStopAndReset() {
         let stopwatch = SprintStopwatch()
         #expect(stopwatch.state == .idle)
+        #expect(!stopwatch.isRunning)
         #expect(stopwatch.elapsedTime(at: 100) == 0)
+        #expect(stopwatch.stopAndReset(minimumInterval: 0.01, at: 101) == nil)
 
         // Спліт або стоп у idle ігноруються
         stopwatch.recordSplit(at: 101)
@@ -19,6 +21,7 @@ struct SprintTests {
 
         stopwatch.start(at: 100.0)
         #expect(stopwatch.state == .running)
+        #expect(stopwatch.isRunning)
         #expect(abs(stopwatch.elapsedTime(at: 101.75) - 1.75) < 0.0001)
 
         stopwatch.recordSplit(at: 101.85)
@@ -29,6 +32,7 @@ struct SprintTests {
 
         stopwatch.stop(at: 104.25)
         #expect(stopwatch.state == .finished)
+        #expect(!stopwatch.isRunning)
         #expect(abs(stopwatch.finalElapsed - 4.25) < 0.0001)
         #expect(abs(stopwatch.elapsedTime(at: 200.0) - 4.25) < 0.0001)
 
@@ -36,6 +40,20 @@ struct SprintTests {
         #expect(stopwatch.state == .idle)
         #expect(stopwatch.finalElapsed == 0)
         #expect(stopwatch.splits.isEmpty)
+
+        // Спільний режим інтервалу «Відрив → Приземлення» для стрибків через SprintStopwatch
+        stopwatch.start(at: 250.000)
+        let flightInterval = stopwatch.stopAndReset(minimumInterval: 0.01, at: 250.542)
+        #expect(flightInterval != nil)
+        #expect(abs((flightInterval ?? 0) - 0.542) < 0.0001)
+        #expect(SprintStopwatch.formatPreciseSeconds(flightInterval ?? 0) == "0.542")
+        #expect(stopwatch.state == .idle)
+        #expect(!stopwatch.isRunning)
+
+        // Захист мінімального інтервалу при миттєвому подвійному натисканні
+        stopwatch.start(at: 300.0)
+        let clampedInterval = stopwatch.stopAndReset(minimumInterval: 0.01, at: 300.001)
+        #expect(clampedInterval == 0.01)
     }
 
     @Test func formatTimeFormatsSecondsAndMinutesCorrectly() {
@@ -43,6 +61,9 @@ struct SprintTests {
         #expect(SprintStopwatch.formatTime(4.32) == "04.32")
         #expect(SprintStopwatch.formatTime(12.05) == "12.05")
         #expect(SprintStopwatch.formatTime(65.40) == "1:05.40")
+        #expect(SprintStopwatch.formatPreciseSeconds(0.54) == "0.540")
+        #expect(SprintStopwatch.formatPreciseSeconds(-2.0) == "0.000")
+        #expect(SprintMeasurementMode.allCases == [.stopwatch, .video])
     }
 
     @Test func parseDecimalSupportsDotAndComma() {
@@ -61,6 +82,82 @@ struct SprintTests {
         let zeroTimeSprint = SprintRecord(distance: 30, time: 0)
         #expect(zeroTimeSprint.averageSpeedMPS == 0)
         #expect(zeroTimeSprint.averageSpeedKMH == 0)
+    }
+
+    @Test func sprintVideoAnalyzerStepsFramesComputesSplitsAndValidatesMarkerOrder() {
+        let analyzer = SprintVideoAnalyzer()
+        #expect(!analyzer.hasVideo)
+        #expect(!analyzer.addSplitAtCurrentFrame())
+
+        // Налаштовуємо віртуальний таймлайн 10 с із частотою 100 к/с (1 кадр = 0.01 с)
+        analyzer.scrubber.configureTimelineForTesting(durationSeconds: 10.0, frameRate: 100.0)
+        #expect(analyzer.hasVideo)
+        #expect(analyzer.scrubber.totalFramesEstimate == 1000)
+
+        // Перевірка покадрових кроків та обмеження меж [0, duration]
+        analyzer.stepFrames(-5)
+        #expect(analyzer.currentTimeSeconds == 0)
+
+        analyzer.seek(to: 1.20)
+        #expect(analyzer.scrubber.currentFrameIndex == 120)
+        analyzer.markStart()
+        #expect(abs((analyzer.startTime ?? 0) - 1.20) < 0.0001)
+
+        // Додаємо проміжні спліти не по порядку (3.00 с на 20 м, потім 3.00 с дублікат, потім 4.25 с -> 3.05 с? Ні: 3.00 та 4.25)
+        analyzer.seek(to: 4.25) // +3.05 с від старту
+        #expect(analyzer.addSplitAtCurrentFrame())
+        #expect(!analyzer.addSplitAtCurrentFrame()) // повтор на тому самому кадрі ігнорується
+
+        analyzer.seek(to: 3.00) // +1.80 с від старту
+        #expect(analyzer.addSplitAtCurrentFrame())
+        #expect(analyzer.splitTimestamps.count == 2)
+        #expect(abs(analyzer.splitTimestamps[0] - 3.00) < 0.0001)
+        #expect(abs(analyzer.splitTimestamps[1] - 4.25) < 0.0001)
+
+        // Крокуємо вперед на +240 кадрів (від 3.00 с до 5.40 с -> загальний час 4.20 с)
+        analyzer.stepFrames(240)
+        #expect(abs(analyzer.currentTimeSeconds - 5.40) < 0.0001)
+        analyzer.markFinish()
+
+        #expect(analyzer.validationErrorMessage == nil)
+        #expect(abs((analyzer.totalElapsedTime ?? 0) - 4.20) < 0.0001)
+        #expect(analyzer.relativeSplits.count == 2)
+        #expect(abs(analyzer.relativeSplits[0] - 1.80) < 0.0001)
+        #expect(abs(analyzer.relativeSplits[1] - 3.05) < 0.0001)
+
+        // Інтеграція з SprintAnalytics для 30 м за 4.20 с
+        let segments = SprintAnalytics.buildSegments(
+            totalDistance: 30,
+            totalTime: analyzer.totalElapsedTime ?? 0,
+            splits: analyzer.relativeSplits,
+            splitDistances: nil
+        )
+        #expect(segments.count == 3)
+        #expect(segments[2].rangeTitle == "20–30 м")
+        #expect(abs(segments[2].segmentTime - 1.15) < 0.0001)
+
+        // Видалення одного спліту
+        analyzer.removeSplit(at: 0)
+        #expect(analyzer.relativeSplits.count == 1)
+        #expect(abs(analyzer.relativeSplits[0] - 3.05) < 0.0001)
+
+        // Перевірка помилок порядку маркерів (фініш раніше за спліт або старт)
+        analyzer.seek(to: 4.00) // раніше за спліт 4.25 с
+        analyzer.markFinish()
+        #expect(analyzer.validationErrorMessage != nil)
+        #expect(analyzer.totalElapsedTime == nil)
+
+        analyzer.clearSplits()
+        analyzer.seek(to: 1.00) // раніше за старт 1.20 с
+        analyzer.markFinish()
+        #expect(analyzer.validationErrorMessage != nil)
+        #expect(analyzer.totalElapsedTime == nil)
+
+        analyzer.resetAll()
+        #expect(!analyzer.hasVideo)
+        #expect(analyzer.startTime == nil)
+        #expect(analyzer.finishTime == nil)
+        #expect(analyzer.splitTimestamps.isEmpty)
     }
 
     @Test func buildSegmentsDividesDistanceEquallyWhenSplitDistancesOmitted() {
@@ -224,7 +321,8 @@ struct SprintTests {
             JumpRecord.self,
             Template.self,
             SprintRecord.self,
-            AthleteProfile.self
+            AthleteProfile.self,
+            CustomExercise.self
         ])
         let currentConfig = ModelConfiguration(schema: currentSchema, url: storeURL)
         let migratedContainer = try ModelContainer(for: currentSchema, configurations: [currentConfig])

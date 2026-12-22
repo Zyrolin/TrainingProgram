@@ -15,6 +15,39 @@ struct JumpTests {
         #expect(JumpRecord.heightFromFlightTime(-0.4) == 0)
     }
 
+    @Test func jumpVideoAnalyzerUsesSharedScrubberToMeasureFlightTimeAndHeight() {
+        let analyzer = JumpVideoAnalyzer()
+        #expect(!analyzer.hasVideo)
+
+        // 240 к/с таймлайн тривалістю 5 с
+        analyzer.scrubber.configureTimelineForTesting(durationSeconds: 5.0, frameRate: 240.0)
+        #expect(analyzer.hasVideo)
+        #expect(analyzer.totalFramesEstimate == 1200)
+
+        analyzer.seek(to: 1.000)
+        analyzer.markTakeoff()
+        // 120 кадрів на 240 к/с = рівно 0.500 с польоту
+        analyzer.stepFrames(120)
+        analyzer.markLanding()
+
+        #expect(abs((analyzer.flightTime ?? 0) - 0.500) < 0.0001)
+        #expect(abs((analyzer.calculatedHeightCm ?? 0) - 30.65625) < 0.0001)
+
+        // Приземлення раніше за відрив -> nil
+        analyzer.seek(to: 0.800)
+        analyzer.markLanding()
+        #expect(analyzer.flightTime == nil)
+        #expect(analyzer.calculatedHeightCm == nil)
+
+        analyzer.resetMarkers()
+        #expect(analyzer.takeoffTime == nil)
+        #expect(analyzer.landingTime == nil)
+        #expect(analyzer.hasVideo)
+
+        analyzer.resetAll()
+        #expect(!analyzer.hasVideo)
+    }
+
     @Test func rsiComputesOnlyForRSIMeasurableGroundContactJumpsAndGuardsInvalidValues() {
         let validDropJump = JumpRecord(height: 45.0, jump: DropJump(), contactTime: 0.20)
         #expect(validDropJump.rsi != nil)
