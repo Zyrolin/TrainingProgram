@@ -1,0 +1,453 @@
+import Foundation
+import SwiftData
+import Testing
+@testable import Training_tracker
+
+@MainActor
+struct ProfileHealthAndBackupTests {
+
+    private func makeInMemoryContainer() throws -> ModelContainer {
+        let schema = Schema([
+            WorkoutRecord.self,
+            Exercise.self,
+            JumpRecord.self,
+            Template.self,
+            SprintRecord.self,
+            AthleteProfile.self,
+            CustomExercise.self
+        ])
+        let configuration = ModelConfiguration(
+            schema: schema,
+            isStoredInMemoryOnly: true,
+            cloudKitDatabase: .none
+        )
+        return try ModelContainer(for: schema, configurations: [configuration])
+    }
+
+    // MARK: - AthleteProfile + Міграція SwiftData
+
+    @Test func athleteProfileSaveProfileValidatesHeightWeightCommaAndComputesBMI() throws {
+        let container = try makeInMemoryContainer()
+        let context = container.mainContext
+
+        var keyboardDismissedCount = 0
+
+        let emptyOutcome = AthleteProfile.saveProfile(
+            nameInput: "   ",
+            heightInput: "",
+            weightInput: " ",
+            existingProfile: nil,
+            in: context,
+            onDismissKeyboard: { keyboardDismissedCount += 1 }
+        )
+        #expect(emptyOutcome == .emptyProfile)
+        #expect(keyboardDismissedCount == 1)
+
+        let invalidHeight = AthleteProfile.saveProfile(
+            nameInput: "Петро",
+            heightInput: "35",
+            weightInput: "78,5",
+            existingProfile: nil,
+            in: context,
+            onDismissKeyboard: { keyboardDismissedCount += 1 }
+        )
+        #expect(invalidHeight == .invalidHeight)
+
+        let invalidWeight = AthleteProfile.saveProfile(
+            nameInput: "Петро",
+            heightInput: "182,5",
+            weightInput: "-5",
+            existingProfile: nil,
+            in: context,
+            onDismissKeyboard: { keyboardDismissedCount += 1 }
+        )
+        #expect(invalidWeight == .invalidWeight)
+
+        let validOutcome = AthleteProfile.saveProfile(
+            nameInput: "  Петро  ",
+            heightInput: "180,0",
+            weightInput: "77,76",
+            existingProfile: nil,
+            in: context,
+            onDismissKeyboard: { keyboardDismissedCount += 1 }
+        )
+        #expect(validOutcome == .saved(name: "Петро", heightCm: 180.0, bodyWeightKg: 77.76))
+
+        let savedProfiles = try context.fetch(FetchDescriptor<AthleteProfile>())
+        #expect(savedProfiles.count == 1)
+        let profile = try #require(savedProfiles.first)
+        #expect(profile.name == "Петро")
+        #expect(profile.heightCm == 180.0)
+        #expect(profile.bodyWeightKg == 77.76)
+
+        let bmi = try #require(profile.bmi)
+        #expect(abs(bmi - 24.0) < 0.01)
+    }
+
+    @Test func athleteProfileLightweightMigrationAddsOptionalNameAndHeightWithoutDataLoss() throws {
+        let tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AthleteProfileStage35Migration-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let storeURL = tempDir.appendingPathComponent("TrainingTracker.store")
+        let profileID = UUID()
+
+        do {
+            let v2Schema = Schema(versionedSchema: PreStage35AthleteProfileSchema.self)
+            let v2Config = ModelConfiguration(schema: v2Schema, url: storeURL, cloudKitDatabase: .none)
+            let v2Container = try ModelContainer(for: v2Schema, configurations: [v2Config])
+            let v2Context = v2Container.mainContext
+
+            let legacyProfile = PreStage35AthleteProfileSchema.AthleteProfile(
+                id: profileID,
+                bodyWeightKg: 76.2
+            )
+            v2Context.insert(legacyProfile)
+            try v2Context.save()
+        }
+
+        let currentSchema = Schema([
+            WorkoutRecord.self,
+            Exercise.self,
+            JumpRecord.self,
+            Template.self,
+            SprintRecord.self,
+            AthleteProfile.self,
+            CustomExercise.self
+        ])
+        let currentConfig = ModelConfiguration(schema: currentSchema, url: storeURL, cloudKitDatabase: .none)
+        let migratedContainer = try ModelContainer(for: currentSchema, configurations: [currentConfig])
+        let migratedProfiles = try migratedContainer.mainContext.fetch(FetchDescriptor<AthleteProfile>())
+
+        #expect(migratedProfiles.count == 1)
+        let migrated = try #require(migratedProfiles.first)
+        #expect(migrated.id == profileID)
+        #expect(migrated.bodyWeightKg == 76.2)
+        #expect(migrated.name == nil)
+        #expect(migrated.heightCm == nil)
+    }
+
+    // MARK: - HealthKitService (синхронізація, fallback та експорт тренувань без дублікатів)
+
+    @Test func healthKitServiceSyncsAnthropometryPreservesNameAndHandlesUnavailableFallback() async throws {
+        let container = try makeInMemoryContainer()
+        let context = container.mainContext
+
+        // 1. Недоступний HealthKit не ламає ручний профіль
+        let unavailableMock = MockHealthKitStore(isHealthDataAvailable: false)
+        let unavailableService = HealthKitService(store: unavailableMock)
+        let existing = AthleteProfile(name: "Петро", heightCm: 181.0, bodyWeightKg: 75.0)
+        context.insert(existing)
+        try context.save()
+
+        let nilSnapshot = await unavailableService.syncAnthropometry(into: existing, in: context)
+        #expect(nilSnapshot == nil)
+        #expect(unavailableService.isErrorStatus == true)
+        #expect(existing.name == "Петро")
+        #expect(existing.heightCm == 181.0)
+        #expect(existing.bodyWeightKg == 75.0)
+
+        // 2. Доступний HealthKit оновлює зріст і вагу, зберігаючи ім'я атлета
+        let mockStore = MockHealthKitStore(
+            isHealthDataAvailable: true,
+            latestHeightCm: 183.5,
+            latestBodyMassKg: 78.4
+        )
+        let service = HealthKitService(store: mockStore)
+        let snapshot = await service.syncAnthropometry(into: existing, in: context)
+
+        #expect(snapshot?.heightCm == 183.5)
+        #expect(snapshot?.bodyWeightKg == 78.4)
+        #expect(service.isErrorStatus == false)
+        #expect(mockStore.authorizationRequestCount == 1)
+        #expect(existing.name == "Петро")
+        #expect(existing.heightCm == 183.5)
+        #expect(existing.bodyWeightKg == 78.4)
+
+        // 3. Запис оновлених вручну даних назад у HealthKit
+        let pushed = await service.pushProfileMeasurementsToHealthKit(heightCm: 184.0, bodyWeightKg: 79.0)
+        #expect(pushed == true)
+        #expect(mockStore.savedHeightsCm == [184.0])
+        #expect(mockStore.savedWeightsKg == [79.0])
+    }
+
+    @Test func healthKitServiceExportsWorkoutsWithoutDuplicatingAlreadySyncedOnes() async throws {
+        let suiteName = "HealthKitWorkoutExportTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let mockStore = MockHealthKitStore(isHealthDataAvailable: true)
+        let service = HealthKitService(store: mockStore)
+
+        let workout1 = WorkoutRecord(
+            exercises: [Exercise(exerciseName: "Присідання зі штангою на спині", weight: 100, sets: 4, reps: 5)],
+            name: "Силове 1"
+        )
+        let workout2 = WorkoutRecord(
+            exercises: [Exercise(exerciseName: "Взяття штанги на груди", weight: 70, sets: 5, reps: 3)],
+            name: "Силове 2"
+        )
+
+        let firstCount = await service.exportWorkouts(
+            [workout1, workout2],
+            userDefaults: defaults,
+            exportedKey: "test.hk.exported"
+        )
+        #expect(firstCount == 2)
+        #expect(mockStore.savedWorkoutNames == ["Силове 1", "Силове 2"])
+
+        // Повторний експорт пропускає вже збережені тренування
+        let secondCount = await service.exportWorkouts(
+            [workout1, workout2],
+            userDefaults: defaults,
+            exportedKey: "test.hk.exported"
+        )
+        #expect(secondCount == 0)
+        #expect(mockStore.savedWorkoutNames.count == 2)
+    }
+
+    // MARK: - Локальне резервне копіювання (JSON та CSV round-trip + дедуплікація)
+
+    @Test func localBackupJSONAndCSVRoundTripPreservesAllEntitiesCustomExercisesAndSkipsDuplicates() throws {
+        let sourceContainer = try makeInMemoryContainer()
+        let sourceContext = sourceContainer.mainContext
+
+        let profile = AthleteProfile(
+            name: "Петро",
+            heightCm: 182.0,
+            bodyWeightKg: 77.5
+        )
+        let customExercise = CustomExercise(
+            name: "Стрибки зі штангою з паузою, важкі",
+            category: .explosiveAndTrack,
+            notes: "Пауза 2 с унизу"
+        )
+        let template = Template(
+            name: "Спринт + Сила",
+            exercises: [
+                Exercise(exerciseName: "Присідання зі штангою на спині", weight: 105, sets: 4, reps: 4)
+            ]
+        )
+        let workout = WorkoutRecord(
+            exercises: [
+                Exercise(exerciseName: "Стрибки зі штангою з паузою, важкі", weight: 50, sets: 4, reps: 5),
+                Exercise(exerciseName: "Румунська станова тяга", weight: 90, sets: 3, reps: 8)
+            ],
+            name: "Контрольне силове"
+        )
+        let jump = JumpRecord(
+            height: 48.5,
+            jump: DropJump(),
+            flightTime: 0.629,
+            contactTime: 0.182,
+            notes: "Тумба 40 см, кома в нотатці"
+        )
+        let sprint = SprintRecord(
+            distance: 30,
+            time: 4.14,
+            splits: [1.80, 2.97],
+            splitDistances: [10, 20],
+            startType: .blocks,
+            surface: .track,
+            notes: "Вітер +0.4 м/с, доріжка"
+        )
+
+        sourceContext.insert(profile)
+        sourceContext.insert(customExercise)
+        sourceContext.insert(template)
+        sourceContext.insert(workout)
+        sourceContext.insert(jump)
+        sourceContext.insert(sprint)
+        try sourceContext.save()
+
+        // 1. JSON експорт -> імпорт у чистий контейнер
+        let jsonData = try LocalBackupService.exportJSONData(from: sourceContext)
+        let jsonTargetContainer = try makeInMemoryContainer()
+        let jsonTargetContext = jsonTargetContainer.mainContext
+
+        let jsonSummary = try LocalBackupService.importData(jsonData, into: jsonTargetContext)
+        #expect(jsonSummary.profileUpdated == true)
+        #expect(jsonSummary.customExercisesImported == 1)
+        #expect(jsonSummary.templatesImported == 1)
+        #expect(jsonSummary.workoutsImported == 1)
+        #expect(jsonSummary.jumpsImported == 1)
+        #expect(jsonSummary.sprintsImported == 1)
+        #expect(jsonSummary.duplicatesSkipped == 0)
+
+        // Повторний імпорт того ж JSON не створює жодного дубліката
+        let repeatJSONSummary = try LocalBackupService.importData(jsonData, into: jsonTargetContext)
+        #expect(repeatJSONSummary.totalImportedItems == 0)
+        #expect(repeatJSONSummary.duplicatesSkipped == 5)
+
+        // 2. CSV експорт (із комами та лапками в полях) -> імпорт у чистий контейнер
+        let csvData = try LocalBackupService.exportCSVData(from: sourceContext)
+        let csvTargetContainer = try makeInMemoryContainer()
+        let csvTargetContext = csvTargetContainer.mainContext
+
+        let csvSummary = try LocalBackupService.importData(csvData, into: csvTargetContext)
+        #expect(csvSummary.profileUpdated == true)
+        #expect(csvSummary.customExercisesImported == 1)
+        #expect(csvSummary.templatesImported == 1)
+        #expect(csvSummary.workoutsImported == 1)
+        #expect(csvSummary.jumpsImported == 1)
+        #expect(csvSummary.sprintsImported == 1)
+
+        let restoredProfile = try #require(try csvTargetContext.fetch(FetchDescriptor<AthleteProfile>()).first)
+        #expect(restoredProfile.name == "Петро")
+        #expect(restoredProfile.heightCm == 182.0)
+        #expect(restoredProfile.bodyWeightKg == 77.5)
+
+        let restoredCustom = try #require(try csvTargetContext.fetch(FetchDescriptor<CustomExercise>()).first)
+        #expect(restoredCustom.name == "Стрибки зі штангою з паузою, важкі")
+        #expect(restoredCustom.category == .explosiveAndTrack)
+        #expect(restoredCustom.notes == "Пауза 2 с унизу")
+
+        let restoredJump = try #require(try csvTargetContext.fetch(FetchDescriptor<JumpRecord>()).first)
+        #expect(restoredJump.contactTime == 0.182)
+        #expect(restoredJump.rsi != nil)
+        #expect(restoredJump.notes == "Тумба 40 см, кома в нотатці")
+
+        let restoredSprint = try #require(try csvTargetContext.fetch(FetchDescriptor<SprintRecord>()).first)
+        #expect(restoredSprint.splits == [1.80, 2.97])
+        #expect(restoredSprint.splitDistances == [10, 20])
+        #expect(restoredSprint.startType == .blocks)
+    }
+
+    // MARK: - Наскрізна регресійна офлайн-перевірка всіх 4 модулів (Етап 4)
+
+    @Test func endToEndOfflineRegressionCoversAllFourTabsProfileHealthKitAndBackup() async throws {
+        let container = try makeInMemoryContainer()
+        let context = container.mainContext
+        let suiteName = "EndToEndOfflineRegression.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        // 1. Стартові дані + офлайн JSON-каталог вправ + власна вправа
+        #expect(StarterDataSeeder.seedIfNeeded(in: context, userDefaults: defaults, seedKey: "e2e.seed") == true)
+        #expect(ExerciseCatalog.builtInExercises.count == 53)
+
+        let custom = try #require(
+            ExerciseCatalog.addCustomExercise(
+                name: "Вибухові зашагування з гирями",
+                category: .explosiveAndTrack,
+                existingCustomExercises: [],
+                in: context
+            )
+        )
+        let mergedCatalog = ExerciseCatalog.mergedExercises(customExercises: [custom])
+        #expect(mergedCatalog.contains { $0.name == "Вибухові зашагування з гирями" && $0.isCustom })
+
+        // 2. Профіль + HealthKit синхронізація -> розрахунок пікової потужності Sayers у стрибках
+        let mockHK = MockHealthKitStore(isHealthDataAvailable: true, latestHeightCm: 184.0, latestBodyMassKg: 79.0)
+        let hkService = HealthKitService(store: mockHK)
+        _ = await hkService.syncAnthropometry(into: nil, in: context)
+
+        let profile = try #require(try context.fetch(FetchDescriptor<AthleteProfile>()).first)
+        #expect(profile.heightCm == 184.0)
+        #expect(profile.bodyWeightKg == 79.0)
+
+        let jumps = try context.fetch(FetchDescriptor<JumpRecord>())
+        let prs = JumpAnalytics.personalRecordsByJumpID(from: jumps)
+        let cmjPR = try #require(prs[CountermovementJump().id])
+        #expect(cmjPR.peakPowerWatts(bodyWeightKg: 79.0) != nil)
+
+        // 3. Спринти — порівняння двох забігів на 30 м та профіль швидкості
+        let sprints30 = try context.fetch(FetchDescriptor<SprintRecord>())
+            .filter { abs($0.distance - 30) < 0.01 }
+            .sorted { $0.time < $1.time }
+        #expect(sprints30.count == 2)
+        let comparison = try #require(SprintAnalytics.compare(primary: sprints30[1], against: sprints30[0]))
+        #expect(comparison.timeDelta > 0)
+        let prSegments = SprintAnalytics.buildSegments(for: sprints30[0])
+        #expect(!SprintAnalytics.velocityProfilePoints(for: prSegments, series: "PR").isEmpty)
+
+        // 4. Повний локальний файловий бекап і відновлення у нову локальну БД
+        let tempBackupURL = try LocalBackupService.writeTemporaryExportFile(format: .json, from: context)
+        defer { try? FileManager.default.removeItem(at: tempBackupURL) }
+
+        let backupBytes = try Data(contentsOf: tempBackupURL)
+        let restoredContainer = try makeInMemoryContainer()
+        let restoredSummary = try LocalBackupService.importData(backupBytes, into: restoredContainer.mainContext)
+        #expect(restoredSummary.workoutsImported == 3)
+        #expect(restoredSummary.templatesImported == 1)
+        #expect(restoredSummary.jumpsImported == 5)
+        #expect(restoredSummary.sprintsImported == 3)
+        #expect(restoredSummary.customExercisesImported == 1)
+        #expect(restoredSummary.profileUpdated == true)
+    }
+}
+
+@MainActor
+private final class MockHealthKitStore: HealthKitStoreProtocol {
+    var isHealthDataAvailable: Bool
+    var latestBodyMassKg: Double?
+    var latestHeightCm: Double?
+
+    var authorizationRequestCount = 0
+    var savedWeightsKg: [Double] = []
+    var savedHeightsCm: [Double] = []
+    var savedWorkoutNames: [String] = []
+
+    init(
+        isHealthDataAvailable: Bool,
+        latestHeightCm: Double? = nil,
+        latestBodyMassKg: Double? = nil
+    ) {
+        self.isHealthDataAvailable = isHealthDataAvailable
+        self.latestHeightCm = latestHeightCm
+        self.latestBodyMassKg = latestBodyMassKg
+    }
+
+    func requestAuthorization() async throws {
+        authorizationRequestCount += 1
+    }
+
+    func fetchLatestBodyMassKg() async throws -> Double? {
+        latestBodyMassKg
+    }
+
+    func fetchLatestHeightCm() async throws -> Double? {
+        latestHeightCm
+    }
+
+    func saveBodyMassKg(_ kilograms: Double, date: Date) async throws {
+        savedWeightsKg.append(kilograms)
+    }
+
+    func saveHeightCm(_ centimeters: Double, date: Date) async throws {
+        savedHeightsCm.append(centimeters)
+    }
+
+    func saveStrengthWorkout(
+        name: String,
+        startDate: Date,
+        durationSeconds: TimeInterval,
+        totalVolumeKg: Double,
+        exerciseCount: Int
+    ) async throws {
+        savedWorkoutNames.append(name)
+    }
+}
+
+private enum PreStage35AthleteProfileSchema: VersionedSchema {
+    static var versionIdentifier: Schema.Version { Schema.Version(2, 0, 0) }
+    static var models: [any PersistentModel.Type] { [AthleteProfile.self] }
+
+    @Model
+    final class AthleteProfile {
+        var id: UUID = UUID()
+        var bodyWeightKg: Double?
+        var updatedAt: Date = Date()
+
+        init(
+            id: UUID = UUID(),
+            bodyWeightKg: Double? = nil,
+            updatedAt: Date = Date()
+        ) {
+            self.id = id
+            self.bodyWeightKg = bodyWeightKg
+            self.updatedAt = updatedAt
+        }
+    }
+}

@@ -4,11 +4,11 @@ import SwiftData
 import SwiftUI
 
 struct ProgressDashboardView: View {
-    @Environment(\.modelContext) private var modelContext
-
     @Query(sort: \JumpRecord.date, order: .forward) private var jumpRecords: [JumpRecord]
     @Query(sort: \SprintRecord.date, order: .forward) private var sprintRecords: [SprintRecord]
     @Query(sort: \WorkoutRecord.date, order: .reverse) private var workouts: [WorkoutRecord]
+    @Query(sort: \Template.name, order: .forward) private var templates: [Template]
+    @Query(sort: \CustomExercise.name, order: .forward) private var customExercises: [CustomExercise]
     @Query private var profiles: [AthleteProfile]
 
     @State private var selectedPeriod: ProgressPeriod = .month
@@ -18,12 +18,7 @@ struct ProgressDashboardView: View {
     @State private var selectedJumpMetric: JumpChartMetric = .height
     @State private var selectedSprintDistance: Double = 30
     @State private var selectedSprintMetric: SprintChartMetric = .time
-
-    @State private var weightInput: String = ""
-    @State private var showWeightSavedBanner = false
-    @State private var showWeightError = false
-    @State private var weightBannerTask: Task<Void, Never>?
-    @FocusState private var isWeightFieldFocused: Bool
+    @State private var healthKitService = HealthKitService()
 
     private let summarySprintDistances: [Double] = [10, 30, 60, 100]
 
@@ -41,6 +36,11 @@ struct ProgressDashboardView: View {
 
     private var bodyWeightKg: Double? {
         currentProfile?.bodyWeightKg
+    }
+
+    private var backupDataSignature: String {
+        let profileStamp = currentProfile?.updatedAt.timeIntervalSince1970 ?? 0
+        return "\(workouts.count)-\(templates.count)-\(customExercises.count)-\(jumpRecords.count)-\(sprintRecords.count)-\(profileStamp)"
     }
 
     private var availableJumpMetrics: [JumpChartMetric] {
@@ -144,14 +144,16 @@ struct ProgressDashboardView: View {
                 if let eur = eurSummary {
                     eurSummarySection(eur)
                 }
-                athleteProfileSection
+                AthleteProfileSection(
+                    profile: currentProfile,
+                    workouts: workouts,
+                    healthKitService: healthKitService
+                )
+                LocalBackupSection(dataSignature: backupDataSignature)
             }
             .navigationTitle("Прогрес")
             .scrollDismissesKeyboard(.interactively)
             .onAppear {
-                if weightInput.isEmpty, let weight = bodyWeightKg {
-                    weightInput = String(format: "%.1f", weight)
-                }
                 syncSelectedExerciseIfNeeded()
                 selectedJumpMetric = JumpChartMetric.normalizedMetric(selectedJumpMetric, for: selectedJump)
             }
@@ -161,16 +163,6 @@ struct ProgressDashboardView: View {
             }
             .onChange(of: availableExerciseNames) { _, _ in
                 syncSelectedExerciseIfNeeded()
-            }
-            .onChange(of: bodyWeightKg) { _, newValue in
-                if !isWeightFieldFocused, let newValue {
-                    weightInput = String(format: "%.1f", newValue)
-                }
-            }
-            .alert("Помилка", isPresented: $showWeightError) {
-                Button("Зрозуміло", role: .cancel) {}
-            } message: {
-                Text("Введіть коректну вагу тіла в кілограмах.")
             }
         }
     }
@@ -623,7 +615,7 @@ struct ProgressDashboardView: View {
                     ContentUnavailableView(
                         "Не вказано вагу атлета",
                         systemImage: "scalemass",
-                        description: Text("Збережіть вагу тіла в секції «Профіль атлета» нижче для розрахунку пікової потужності (Вт).")
+                        description: Text("Збережіть вагу тіла в секції «Профіль атлета та Apple Здоров'я» нижче для розрахунку пікової потужності (Вт).")
                     )
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
@@ -747,73 +739,10 @@ struct ProgressDashboardView: View {
         }
     }
 
-    private var athleteProfileSection: some View {
-        Section("Профіль атлета (Sayers)") {
-            HStack {
-                Text("Вага тіла (кг)")
-                Spacer()
-                TextField("Напр. 75.0", text: $weightInput)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: 110)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($isWeightFieldFocused)
-            }
-
-            HStack {
-                Button("Зберегти вагу") {
-                    saveBodyWeight()
-                }
-                .buttonStyle(.borderedProminent)
-
-                Spacer()
-
-                if showWeightSavedBanner {
-                    Label("Збережено", systemImage: "checkmark.circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.green)
-                } else if let bodyWeightKg {
-                    Text("Поточна: \(bodyWeightKg, specifier: "%.1f") кг")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-
-            Text("Вага тіла використовується для розрахунку пікової потужності стрибка (Вт) за формулою Sayers.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-    }
-
     private func bestSprint(for distance: Double) -> SprintRecord? {
         sprintRecords
             .filter { abs($0.distance - distance) < 0.01 }
             .min { $0.time < $1.time }
-    }
-
-    private func saveBodyWeight() {
-        isWeightFieldFocused = false
-        showWeightSavedBanner = false
-        weightBannerTask?.cancel()
-
-        switch AthleteProfile.saveBodyWeight(
-            from: weightInput,
-            existingProfile: currentProfile,
-            in: modelContext
-        ) {
-        case .saved(let savedWeight):
-            weightInput = String(format: "%.1f", savedWeight)
-            showWeightSavedBanner = true
-            weightBannerTask = Task {
-                try? await Task.sleep(for: .seconds(2))
-                guard !Task.isCancelled else { return }
-                showWeightSavedBanner = false
-            }
-        case .invalidInput:
-            Task { @MainActor in
-                showWeightError = true
-            }
-        }
     }
 }
 

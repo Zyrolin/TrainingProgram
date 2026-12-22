@@ -10,19 +10,19 @@
 
 ## 1. Стек, структура та налаштування збірки
 
-- **Стек:** iOS (`17.0+`), **SwiftUI**, **SwiftData**, **Swift Charts**, **AVFoundation**, **PhotosUI**, **Swift Testing** (`Training trackerTests`).
-- **Info.plist:** `GENERATE_INFOPLIST_FILE = YES`. Ключі приватності (`NS*UsageDescription`) додавати через Xcode build settings, не створювати ручний `Info.plist`.
+- **Стек:** iOS (`17.0+`), **SwiftUI**, **SwiftData**, **Swift Charts**, **HealthKit**, **AVFoundation**, **PhotosUI**, **UniformTypeIdentifiers**, **Swift Testing** (`Training trackerTests`).
+- **Info.plist та Entitlements:** `GENERATE_INFOPLIST_FILE = YES`. Ключі приватності (`NS*UsageDescription`) додавати через Xcode build settings, не створювати ручний `Info.plist`. Capability `HealthKit` увімкнена у `Training tracker/Training tracker.entitlements` (`com.apple.developer.healthkit`).
 - **Синхронізовані групи:** проєкт використовує `PBXFileSystemSynchronizedRootGroup` — будь-який новий `.swift` файл або ресурс бандла (як-от `.json`) у `Training tracker/` додається до збірки автоматично.
 - **Структура папок (`Training tracker/`):** дотримуватися принципу «один тип — один файл» і розкладати файли строго за призначенням:
   - `App/` — точка входу (`Training_trackerApp.swift`), `Assets.xcassets` та офлайн JSON-ресурси бандла (`BuiltInExercises.json`).
   - `Models/Entities/` — `@Model`-класи SwiftData (`WorkoutRecord`, `Exercise`, `Template`, `JumpRecord`, `SprintRecord`, `AthleteProfile`, `CustomExercise`).
-  - `Models/Enums/` — усі `enum` проєкту (`ExerciseCategory`, `JumpType`, `JumpMeasurementMode`, `JumpChartMetric`, `EURInterpretationLevel`, `SprintMeasurementMode`, `SprintStartType`, `SprintSurface`, `SprintStopwatchState`, `SprintAudioPhase`, `SprintChartMetric`, `WorkoutChartMetric`, `ProgressPeriod`, `CNSReadinessLevel`, `BodyWeightSaveOutcome`).
-  - `Models/Interfaces/` — протоколи (інтерфейси) доменних моделей (`JumpProtocol`, `GroundContactJump`, `RSIMeasurableJump`).
+  - `Models/Enums/` — усі `enum` проєкту (`ExerciseCategory`, `JumpType`, `JumpMeasurementMode`, `JumpChartMetric`, `EURInterpretationLevel`, `SprintMeasurementMode`, `SprintStartType`, `SprintSurface`, `SprintStopwatchState`, `SprintAudioPhase`, `SprintChartMetric`, `WorkoutChartMetric`, `ProgressPeriod`, `CNSReadinessLevel`, `BodyWeightSaveOutcome`, `AthleteProfileSaveOutcome`, `BackupExportFormat`).
+  - `Models/Interfaces/` — протоколи (інтерфейси) доменних моделей і сховищ (`JumpProtocol`, `GroundContactJump`, `RSIMeasurableJump`, `HealthKitStoreProtocol`).
   - `Models/Jumps/` — конкретні реалізації видів стрибків як окремі `struct` (`SquatJump`, `CountermovementJump`, `BoxJump`, `DropJump` тощо), які підписуються під відповідні протоколи з `Models/Interfaces/`.
-  - `Services/` — сервіси, реєстри типів, бізнес-логіка, моделі чернеток/аналітики та `@Observable`-класи (`StarterDataSeeder`, `ExerciseCatalog`, `CatalogExerciseItem`, `JumpRegistry`, `SprintStopwatch`, `SprintAudioStarter`, `SprintAnalytics`, `SprintSplitSegment`, `SprintSegmentDelta`, `SprintComparisonResult`, `SprintDraftSplit`, `SprintVelocityChartPoint`, `TransferredVideoMovie`, `VideoFrameScrubber`, `JumpVideoAnalyzer`, `SprintVideoAnalyzer`, `JumpAnalytics`, `CNSReadinessSummary`, `EURSummary`, `WorkoutAnalytics`, `WorkoutDraftExercise`, `ExerciseProgressPoint`).
+  - `Services/` — сервіси, реєстри типів, бізнес-логіка, моделі чернеток/аналітики/бекапу та `@Observable`-класи (`StarterDataSeeder`, `ExerciseCatalog`, `CatalogExerciseItem`, `JumpRegistry`, `SprintStopwatch`, `SprintAudioStarter`, `SprintAnalytics`, `SprintSplitSegment`, `SprintSegmentDelta`, `SprintComparisonResult`, `SprintDraftSplit`, `SprintVelocityChartPoint`, `TransferredVideoMovie`, `VideoFrameScrubber`, `JumpVideoAnalyzer`, `SprintVideoAnalyzer`, `JumpAnalytics`, `CNSReadinessSummary`, `EURSummary`, `WorkoutAnalytics`, `WorkoutDraftExercise`, `ExerciseProgressPoint`, `HealthKitAnthropometrySnapshot`, `AppleHealthStoreAdapter`, `HealthKitService`, `BackupProfileDTO`, `BackupExerciseDTO`, `BackupCustomExerciseDTO`, `BackupTemplateDTO`, `BackupWorkoutDTO`, `BackupJumpDTO`, `BackupSprintDTO`, `TrainingBackupPayload`, `BackupImportSummary`, `BackupExportDocument`, `LocalBackupService`).
   - `Views/Add/` — екрани створення/додавання записів (`AddWorkoutView`, `AddTemplateView`, `AddJumpRecordView`, `ManualSprintView`).
   - `Views/Edit/` — екрани редагування та деталей записів (`EditWorkoutView`, `EditTemplateView`, `EditJumpRecordView`, `SprintDetailView`).
-  - `Views/Components/` — перевикористовувані UI-підсекції та компоненти (`VideoFrameScrubberSection`, `JumpVideoMeasurementSection`, `SprintVideoMeasurementSection`, `DraftExerciseEditorRow`, `ExerciseBuilderSectionContent`, `ExerciseCatalogPickerView`).
+  - `Views/Components/` — перевикористовувані UI-підсекції та компоненти (`VideoFrameScrubberSection`, `JumpVideoMeasurementSection`, `SprintVideoMeasurementSection`, `DraftExerciseEditorRow`, `ExerciseBuilderSectionContent`, `ExerciseCatalogPickerView`, `AthleteProfileSection`, `LocalBackupSection`).
   - `Views/Screens/` — кореневий `TabView` та основні вкладки (`MainTabView`, `SprintView`, `ProgressDashboardView`).
 
 ## 2. Критичні правила SwiftData
@@ -32,14 +32,14 @@
 - **Реєстрація моделей:** кожну нову `@Model` додавати в `.modelContainer(for: [...])` у `Training_trackerApp.swift` та в `#Preview`.
 - **Клонування вправ із шаблонів:** при створенні `WorkoutRecord` із `Template` створювати нові екземпляри `Exercise`, щоб видалення тренування не видаляло вправи шаблону.
 - **Явне збереження:** викликати `try? modelContext.save()` після вставки, редагування та видалення.
-- **Офлайн-only:** жодних мережевих запитів, серверних БД, акаунтів чи `CloudKit`/iCloud-синхронізації. Вбудована база базових вправ зберігається у JSON-ресурсі бандла (`App/BuiltInExercises.json`, доступна одразу після встановлення без інтернету), а власні вправи користувача та всі інші дані зберігаються лише локально в SwiftData на пристрої. Бекап — тільки через локальні файли (JSON/CSV).
+- **Офлайн-only:** жодних мережевих запитів, серверних БД, акаунтів чи `CloudKit`/iCloud-синхронізації. Вбудована база базових вправ зберігається у JSON-ресурсі бандла (`App/BuiltInExercises.json`, доступна одразу після встановлення без інтернету), а власні вправи користувача та всі інші дані зберігаються лише локально в SwiftData на пристрої. Інтеграція з Apple Health (`HealthKit`) працює суто локально на iOS-пристрої, а бекап — тільки через локальні файли (JSON/CSV).
 
 ## 3. Swift Concurrency та компілятор
 
 Проєкт збирається з `SWIFT_VERSION = 5.0`, `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, `SWIFT_APPROACHABLE_CONCURRENCY = YES`, `SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES`:
-- **Делегати Objective-C:** методи протоколів на кшталт `AVSpeechSynthesizerDelegate` позначати `nonisolated` і переходити на `@MainActor` (`Task { @MainActor in ... }`) перед зміною стану.
+- **Делегати Objective-C та `FileDocument`:** методи протоколів на кшталт `AVSpeechSynthesizerDelegate` та типи `FileDocument` позначати `nonisolated` і переходити на `@MainActor` (`Task { @MainActor in ... }`) перед зміною стану.
 - **`@Sendable` замикання:** не звертатися напряму до `@MainActor`-властивості усередині `@Sendable` замикань (наприклад, у `PhotosPicker`); попередньо захоплювати локальний `let`.
-- **Явні імпорти:** імпортувати кожен модуль, API якого використовується (`Foundation`, `SwiftData`, `SwiftUI`, `Charts`, `AVFoundation`, `PhotosUI` тощо).
+- **Явні імпорти:** імпортувати кожен модуль, API якого використовується (`Foundation`, `SwiftData`, `SwiftUI`, `Charts`, `HealthKit`, `AVFoundation`, `PhotosUI`, `UniformTypeIdentifiers` тощо).
 
 ## 4. UI, локалізація та домен
 

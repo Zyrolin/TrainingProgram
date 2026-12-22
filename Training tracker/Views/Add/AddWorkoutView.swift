@@ -9,6 +9,8 @@ struct AddWorkoutView: View {
     @Query(sort: \Template.name, order: .forward) var templates: [Template]
     @Query(sort: \CustomExercise.name, order: .forward) private var customExercises: [CustomExercise]
 
+    @AppStorage(HealthKitService.autoSaveWorkoutsDefaultsKey) private var autoSaveToHealthKit = false
+
     @State private var selectedTemplate: Template?
     @State private var showAddTemplate = false
     @State private var templateToEdit: Template?
@@ -22,6 +24,7 @@ struct AddWorkoutView: View {
     @State private var setsInput: Int = 3
     @State private var repsInput: Int = 8
 
+    @State private var healthKitService = HealthKitService()
     @State private var showError = false
     @State private var errorMessage = ""
 
@@ -123,6 +126,11 @@ struct AddWorkoutView: View {
         Section("Нове тренування") {
             TextField("Назва тренування (необов'язково)", text: $customWorkoutName)
                 .frame(minHeight: 36)
+
+            if healthKitService.isAvailable {
+                Toggle("Зберігати в Apple Здоров'я", isOn: $autoSaveToHealthKit)
+                    .frame(minHeight: 36)
+            }
         }
     }
 
@@ -331,14 +339,20 @@ struct AddWorkoutView: View {
         }
 
         let fallbackName = selectedTemplate?.name ?? "Тренування без шаблону"
-        guard WorkoutAnalytics.createWorkout(
+        guard let createdWorkout = WorkoutAnalytics.createWorkout(
             name: customWorkoutName,
             drafts: draftExercises,
             defaultName: fallbackName,
             in: modelContext
-        ) != nil else {
+        ) else {
             presentError("Не вдалося зберегти тренування.")
             return
+        }
+
+        if autoSaveToHealthKit {
+            Task {
+                _ = await healthKitService.exportWorkout(createdWorkout)
+            }
         }
 
         exerciseNameInput = ""
