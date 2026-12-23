@@ -3,10 +3,66 @@ import HealthKit
 
 @MainActor
 final class AppleHealthStoreAdapter: HealthKitStoreProtocol {
+    static let errorDomain = "PET.Training-tracker.HealthKit"
+    static let shareUsageDescriptionKey = "NSHealthShareUsageDescription"
+    static let updateUsageDescriptionKey = "NSHealthUpdateUsageDescription"
+
     private let store = HKHealthStore()
 
     var isHealthDataAvailable: Bool {
         HKHealthStore.isHealthDataAvailable()
+    }
+
+    /// Перевіряє наявність обов'язкових ключів приватності в `Info.plist` перед викликом Objective-C API `HKHealthStore`,
+    /// щоб унеможливити неперехоплений `NSInvalidArgumentException` (`SIGABRT`).
+    static func validateUsageDescriptions(
+        in infoDictionary: [String: Any]?,
+        requireShare: Bool = true,
+        requireUpdate: Bool = true
+    ) throws {
+        if requireShare {
+            let shareText = (infoDictionary?[shareUsageDescriptionKey] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !shareText.isEmpty else {
+                throw NSError(
+                    domain: errorDomain,
+                    code: 1001,
+                    userInfo: [
+                        NSLocalizedDescriptionKey: "Відсутній опис доступу на читання Apple Здоров'я (\(shareUsageDescriptionKey)) у налаштуваннях додатку."
+                    ]
+                )
+            }
+        }
+
+        if requireUpdate {
+            let updateText = (infoDictionary?[updateUsageDescriptionKey] as? String)?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !updateText.isEmpty else {
+                throw NSError(
+                    domain: errorDomain,
+                    code: 1002,
+                    userInfo: [
+                        NSLocalizedDescriptionKey: "Відсутній опис доступу на запис в Apple Здоров'я (\(updateUsageDescriptionKey)) у налаштуваннях додатку."
+                    ]
+                )
+            }
+        }
+    }
+
+    /// Нормалізує часовий інтервал тренування так, щоб щойно завершене тренування не мало часу закінчення в майбутньому.
+    static func resolvedWorkoutInterval(
+        recordedDate: Date,
+        durationSeconds: TimeInterval,
+        now: Date = Date()
+    ) -> (start: Date, end: Date) {
+        let safeDuration = max(60, durationSeconds.isFinite ? durationSeconds : 60)
+        let proposedEnd = recordedDate.addingTimeInterval(safeDuration)
+        if proposedEnd > now {
+            let end = max(recordedDate, now)
+            return (start: end.addingTimeInterval(-safeDuration), end: end)
+        } else {
+            return (start: recordedDate, end: proposedEnd)
+        }
     }
 
     func requestAuthorization() async throws {
@@ -16,6 +72,12 @@ final class AppleHealthStoreAdapter: HealthKitStoreProtocol {
 
         let typesToShare: Set<HKSampleType> = [bodyMassType, heightType, workoutType]
         let typesToRead: Set<HKObjectType> = [bodyMassType, heightType, workoutType]
+
+        try Self.validateUsageDescriptions(
+            in: Bundle.main.infoDictionary,
+            requireShare: !typesToRead.isEmpty,
+            requireUpdate: !typesToShare.isEmpty
+        )
 
         try await store.requestAuthorization(toShare: typesToShare, read: typesToRead)
     }
@@ -77,21 +139,27 @@ final class AppleHealthStoreAdapter: HealthKitStoreProtocol {
         configuration.activityType = .traditionalStrengthTraining
         configuration.locationType = .indoor
 
-        let safeDuration = max(60, durationSeconds)
-        let endDate = startDate.addingTimeInterval(safeDuration)
+        let interval = Self.resolvedWorkoutInterval(
+            recordedDate: startDate,
+            durationSeconds: durationSeconds
+        )
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedName = trimmedName.isEmpty ? "Силове тренування" : trimmedName
+        let safeVolume = totalVolumeKg.isFinite ? max(0, totalVolumeKg) : 0
+        let safeExerciseCount = max(0, exerciseCount)
 
         let builder = HKWorkoutBuilder(
             healthStore: store,
             configuration: configuration,
             device: .local()
         )
-        try await builder.beginCollection(at: startDate)
+        try await builder.beginCollection(at: interval.start)
         try await builder.addMetadata([
-            HKMetadataKeyWorkoutBrandName: name,
-            "TrainingTrackerTotalVolumeKg": totalVolumeKg,
-            "TrainingTrackerExerciseCount": exerciseCount
+            HKMetadataKeyWorkoutBrandName: resolvedName,
+            "TrainingTrackerTotalVolumeKg": safeVolume,
+            "TrainingTrackerExerciseCount": safeExerciseCount
         ])
-        try await builder.endCollection(at: endDate)
+        try await builder.endCollection(at: interval.end)
         _ = try await builder.finishWorkout()
     }
 }

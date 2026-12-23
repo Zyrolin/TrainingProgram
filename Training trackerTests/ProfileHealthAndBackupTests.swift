@@ -128,7 +128,123 @@ struct ProfileHealthAndBackupTests {
         #expect(migrated.heightCm == nil)
     }
 
-    // MARK: - HealthKitService (синхронізація, fallback та експорт тренувань без дублікатів)
+    // MARK: - HealthKitService (захист від вильоту Info.plist, онбординг, автосинхронізація та експорт після тренування)
+
+    @Test func appleHealthBundleContainsRequiredUkrainianUsageDescriptionsAndGuardsMissingKeys() throws {
+        let info = Bundle.main.infoDictionary
+        let shareDesc = (info?[AppleHealthStoreAdapter.shareUsageDescriptionKey] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let updateDesc = (info?[AppleHealthStoreAdapter.updateUsageDescriptionKey] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+
+        #expect(!shareDesc.isEmpty)
+        #expect(!updateDesc.isEmpty)
+        try AppleHealthStoreAdapter.validateUsageDescriptions(in: info)
+
+        #expect(throws: (any Error).self) {
+            try AppleHealthStoreAdapter.validateUsageDescriptions(in: nil)
+        }
+        #expect(throws: (any Error).self) {
+            try AppleHealthStoreAdapter.validateUsageDescriptions(
+                in: [AppleHealthStoreAdapter.shareUsageDescriptionKey: "Є опис читання"]
+            )
+        }
+
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+        let freshInterval = AppleHealthStoreAdapter.resolvedWorkoutInterval(
+            recordedDate: now,
+            durationSeconds: 1_200,
+            now: now
+        )
+        #expect(freshInterval.end == now)
+        #expect(freshInterval.start == now.addingTimeInterval(-1_200))
+
+        let pastDate = now.addingTimeInterval(-10_000)
+        let historicalInterval = AppleHealthStoreAdapter.resolvedWorkoutInterval(
+            recordedDate: pastDate,
+            durationSeconds: 1_200,
+            now: now
+        )
+        #expect(historicalInterval.start == pastDate)
+        #expect(historicalInterval.end == pastDate.addingTimeInterval(1_200))
+    }
+
+    @Test func healthKitOnboardingConnectsOnceEnablesAutoSyncAndSupportsManualSkip() async throws {
+        let container = try makeInMemoryContainer()
+        let context = container.mainContext
+
+        // 1. Сценарій відмови на першому запуску -> ручний режим без автозапитів
+        let skipSuite = "HealthKitSkipOnboarding.\(UUID().uuidString)"
+        let skipDefaults = try #require(UserDefaults(suiteName: skipSuite))
+        defer { skipDefaults.removePersistentDomain(forName: skipSuite) }
+
+        let skipMock = MockHealthKitStore(isHealthDataAvailable: true, latestHeightCm: 185, latestBodyMassKg: 80)
+        let skipService = HealthKitService(store: skipMock, userDefaults: skipDefaults)
+        #expect(skipService.shouldPresentOnboarding == true)
+
+        skipService.skipOnboarding()
+        #expect(skipService.shouldPresentOnboarding == false)
+        #expect(skipService.hasCompletedOnboarding == true)
+        #expect(skipService.isAutoSyncEnabled == false)
+
+        let skippedRefresh = await skipService.refreshAnthropometryIfAutoSyncEnabled(in: context)
+        #expect(skippedRefresh == nil)
+        #expect(skipMock.authorizationRequestCount == 0)
+
+        // 2. Сценарій згоди на першому запуску -> автоматичне підтягування при старті та поверненні в додаток
+        let connectSuite = "HealthKitConnectOnboarding.\(UUID().uuidString)"
+        let connectDefaults = try #require(UserDefaults(suiteName: connectSuite))
+        defer { connectDefaults.removePersistentDomain(forName: connectSuite) }
+
+        let connectMock = MockHealthKitStore(isHealthDataAvailable: true, latestHeightCm: 182.0, latestBodyMassKg: 76.5)
+        let connectService = HealthKitService(store: connectMock, userDefaults: connectDefaults)
+        #expect(connectService.shouldPresentOnboarding == true)
+
+        let initialSnapshot = await connectService.connectAndEnableAutoSync(existingProfile: nil, in: context)
+        #expect(initialSnapshot?.heightCm == 182.0)
+        #expect(initialSnapshot?.bodyWeightKg == 76.5)
+        #expect(connectService.shouldPresentOnboarding == false)
+        #expect(connectService.isAutoSyncEnabled == true)
+
+        // Наступний запуск додатку автоматично підтягує оновлену вагу з Apple Health без жодних кнопок
+        connectMock.latestBodyMassKg = 77.2
+        let relaunchedService = HealthKitService(store: connectMock, userDefaults: connectDefaults)
+        #expect(relaunchedService.shouldPresentOnboarding == false)
+        #expect(relaunchedService.isAutoSyncEnabled == true)
+
+        let autoRefreshed = await relaunchedService.refreshAnthropometryIfAutoSyncEnabled(in: context)
+        #expect(autoRefreshed?.bodyWeightKg == 77.2)
+
+        let profile = try #require(try context.fetch(FetchDescriptor<AthleteProfile>()).first)
+        #expect(profile.heightCm == 182.0)
+        #expect(profile.bodyWeightKg == 77.2)
+    }
+
+    @Test func healthKitPostWorkoutSingleExportMarksWorkoutExportedAndPreventsDuplicates() async throws {
+        let suiteName = "HealthKitSingleWorkoutExport.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let mockStore = MockHealthKitStore(isHealthDataAvailable: true)
+        let service = HealthKitService(store: mockStore, userDefaults: defaults)
+
+        let finishedWorkout = WorkoutRecord(
+            exercises: [Exercise(exerciseName: "Присідання зі штангою на спині", weight: 110, sets: 4, reps: 5)],
+            name: "Вечірнє силове"
+        )
+
+        #expect(service.isWorkoutExported(finishedWorkout) == false)
+
+        let firstExport = await service.exportWorkout(finishedWorkout)
+        #expect(firstExport == true)
+        #expect(service.isWorkoutExported(finishedWorkout) == true)
+        #expect(mockStore.savedWorkoutNames == ["Вечірнє силове"])
+
+        let duplicateExport = await service.exportWorkout(finishedWorkout)
+        #expect(duplicateExport == false)
+        #expect(service.isErrorStatus == false)
+        #expect(mockStore.savedWorkoutNames.count == 1)
+    }
 
     @Test func healthKitServiceSyncsAnthropometryPreservesNameAndHandlesUnavailableFallback() async throws {
         let container = try makeInMemoryContainer()

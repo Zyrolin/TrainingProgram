@@ -6,7 +6,6 @@ struct AthleteProfileSection: View {
     @Environment(\.modelContext) private var modelContext
 
     let profile: AthleteProfile?
-    let workouts: [WorkoutRecord]
     let healthKitService: HealthKitService
 
     @State private var nameInput: String = ""
@@ -25,6 +24,23 @@ struct AthleteProfileSection: View {
     }
 
     @FocusState private var focusedField: Field?
+
+    private var autoSyncBinding: Binding<Bool> {
+        Binding(
+            get: { healthKitService.isAutoSyncEnabled },
+            set: { newValue in
+                let currentProfile = profile
+                Task {
+                    await healthKitService.setAutoSyncEnabled(
+                        newValue,
+                        existingProfile: currentProfile,
+                        in: modelContext
+                    )
+                    populateInputsFromProfile()
+                }
+            }
+        )
+    }
 
     var body: some View {
         Section("Профіль атлета та Apple Здоров'я") {
@@ -87,79 +103,37 @@ struct AthleteProfileSection: View {
                 }
             }
 
-            Divider()
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Label("Apple Здоров'я (HealthKit)", systemImage: "heart.text.square.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.pink)
-                    Spacer()
-                    if healthKitService.isSyncing {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                }
-
-                Button {
-                    Task {
-                        let snapshot = await healthKitService.syncAnthropometry(
-                            into: profile,
-                            in: modelContext
-                        )
-                        if let height = snapshot?.heightCm {
-                            heightInput = String(format: "%.1f", height)
+            if healthKitService.isAvailable {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Toggle(isOn: autoSyncBinding) {
+                            Label("Автосинхронізація з Apple Здоров'ям", systemImage: "heart.text.square.fill")
+                                .font(.subheadline)
+                                .foregroundStyle(.primary)
                         }
-                        if let weight = snapshot?.bodyWeightKg {
-                            weightInput = String(format: "%.1f", weight)
+                        .tint(.pink)
+                        .disabled(healthKitService.isSyncing)
+
+                        if healthKitService.isSyncing {
+                            ProgressView()
+                                .controlSize(.small)
                         }
                     }
-                } label: {
-                    Label("Підтягнути зріст і вагу з Apple Здоров'я", systemImage: "arrow.down.heart")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.bordered)
-                .disabled(healthKitService.isSyncing)
 
-                if profile?.heightCm != nil || profile?.bodyWeightKg != nil {
-                    Button {
-                        let height = profile?.heightCm
-                        let weight = profile?.bodyWeightKg
-                        Task {
-                            _ = await healthKitService.pushProfileMeasurementsToHealthKit(
-                                heightCm: height,
-                                bodyWeightKg: weight
-                            )
-                        }
-                    } label: {
-                        Label("Записати поточні зріст і вагу в Apple Здоров'я", systemImage: "arrow.up.heart")
-                            .frame(maxWidth: .infinity, alignment: .leading)
+                    if let status = healthKitService.statusMessage {
+                        Text(status)
+                            .font(.caption)
+                            .foregroundStyle(healthKitService.isErrorStatus ? .red : .secondary)
+                    } else if healthKitService.isAutoSyncEnabled {
+                        Text("Зріст і вага підтягуються з Apple Здоров'я автоматично під час запуску додатку.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    .buttonStyle(.bordered)
-                    .disabled(healthKitService.isSyncing)
                 }
-
-                Button {
-                    let currentWorkouts = workouts
-                    Task {
-                        _ = await healthKitService.exportWorkouts(currentWorkouts)
-                    }
-                } label: {
-                    Label("Експортувати тренування в Apple Здоров'я", systemImage: "figure.strengthtraining.traditional")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(.bordered)
-                .disabled(healthKitService.isSyncing)
-
-                if let status = healthKitService.statusMessage {
-                    Text(status)
-                        .font(.caption)
-                        .foregroundStyle(healthKitService.isErrorStatus ? .red : .secondary)
-                }
+                .padding(.vertical, 2)
             }
-            .padding(.vertical, 4)
 
-            Text("Вага тіла використовується для розрахунку пікової потужності стрибка (Вт) за формулою Sayers. Apple Здоров'я працює локально на пристрої; за потреби всі поля можна редагувати вручну.")
+            Text("Вага тіла використовується для розрахунку пікової потужності стрибка (Вт) за формулою Sayers. За потреби всі поля можна редагувати вручну.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

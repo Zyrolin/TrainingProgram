@@ -4,6 +4,8 @@ import SwiftData
 import SwiftUI
 
 struct ProgressDashboardView: View {
+    @Environment(HealthKitService.self) private var envHealthKitService: HealthKitService?
+
     @Query(sort: \JumpRecord.date, order: .forward) private var jumpRecords: [JumpRecord]
     @Query(sort: \SprintRecord.date, order: .forward) private var sprintRecords: [SprintRecord]
     @Query(sort: \WorkoutRecord.date, order: .reverse) private var workouts: [WorkoutRecord]
@@ -18,9 +20,13 @@ struct ProgressDashboardView: View {
     @State private var selectedJumpMetric: JumpChartMetric = .height
     @State private var selectedSprintDistance: Double = 30
     @State private var selectedSprintMetric: SprintChartMetric = .time
-    @State private var healthKitService = HealthKitService()
+    @State private var fallbackHealthKitService = HealthKitService()
 
     private let summarySprintDistances: [Double] = [10, 30, 60, 100]
+
+    private var activeHealthKitService: HealthKitService {
+        envHealthKitService ?? fallbackHealthKitService
+    }
 
     private var availableJumps: [any JumpProtocol] {
         JumpRegistry.allJumps
@@ -146,8 +152,7 @@ struct ProgressDashboardView: View {
                 }
                 AthleteProfileSection(
                     profile: currentProfile,
-                    workouts: workouts,
-                    healthKitService: healthKitService
+                    healthKitService: activeHealthKitService
                 )
                 LocalBackupSection(dataSignature: backupDataSignature)
             }

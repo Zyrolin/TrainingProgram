@@ -5,21 +5,112 @@ import SwiftData
 @MainActor
 @Observable
 final class HealthKitService {
-    static let exportedWorkoutsDefaultsKey = "TrainingTracker.healthKitExportedWorkoutIDs.v1"
-    static let autoSaveWorkoutsDefaultsKey = "TrainingTracker.autoSaveWorkoutsToHealthKit.v1"
+    nonisolated static let exportedWorkoutsDefaultsKey = "TrainingTracker.healthKitExportedWorkoutIDs.v1"
+    nonisolated static let onboardingCompletedDefaultsKey = "TrainingTracker.healthKitOnboardingCompleted.v1"
+    nonisolated static let autoSyncEnabledDefaultsKey = "TrainingTracker.healthKitAutoSyncEnabled.v1"
 
     private let store: any HealthKitStoreProtocol
+    private let userDefaults: UserDefaults
 
     var isSyncing: Bool = false
     var statusMessage: String?
     var isErrorStatus: Bool = false
+    var hasCompletedOnboarding: Bool
+    var isAutoSyncEnabled: Bool
 
-    init(store: (any HealthKitStoreProtocol)? = nil) {
-        self.store = store ?? AppleHealthStoreAdapter()
+    init(
+        store: (any HealthKitStoreProtocol)? = nil,
+        userDefaults: UserDefaults = .standard
+    ) {
+        let resolvedStore = store ?? AppleHealthStoreAdapter()
+        self.store = resolvedStore
+        self.userDefaults = userDefaults
+        self.hasCompletedOnboarding = userDefaults.bool(forKey: Self.onboardingCompletedDefaultsKey)
+        self.isAutoSyncEnabled = userDefaults.bool(forKey: Self.autoSyncEnabledDefaultsKey)
     }
 
     var isAvailable: Bool {
         store.isHealthDataAvailable
+    }
+
+    /// Чи потрібно показати одноразову пропозицію підключити Apple Здоров'я під час першого запуску.
+    var shouldPresentOnboarding: Bool {
+        store.isHealthDataAvailable && !hasCompletedOnboarding
+    }
+
+    /// Підключає Apple Здоров'я під час онбордингу (або увімкнення автосинхронізації) та одразу підтягує зріст і вагу.
+    @discardableResult
+    func connectAndEnableAutoSync(
+        existingProfile: AthleteProfile?,
+        in modelContext: ModelContext,
+        now: Date = Date()
+    ) async -> HealthKitAnthropometrySnapshot? {
+        markOnboardingCompleted()
+
+        guard store.isHealthDataAvailable else {
+            persistAutoSyncEnabled(false)
+            statusMessage = "Apple Здоров'я недоступне на цьому пристрої. Введіть дані профілю вручну."
+            isErrorStatus = true
+            return nil
+        }
+
+        persistAutoSyncEnabled(true)
+        let snapshot = await syncAnthropometry(
+            into: existingProfile,
+            in: modelContext,
+            now: now
+        )
+        if isErrorStatus {
+            persistAutoSyncEnabled(false)
+        }
+        return snapshot
+    }
+
+    /// Фіксує відмову від онбордингу Apple Здоров'я, залишаючи ручне редагування профілю без повторних запитів.
+    func skipOnboarding() {
+        markOnboardingCompleted()
+        persistAutoSyncEnabled(false)
+        isErrorStatus = false
+        statusMessage = nil
+    }
+
+    /// Вмикає або вимикає автоматичне підтягування зросту й ваги з Apple Здоров'я.
+    func setAutoSyncEnabled(
+        _ enabled: Bool,
+        existingProfile: AthleteProfile?,
+        in modelContext: ModelContext,
+        now: Date = Date()
+    ) async {
+        markOnboardingCompleted()
+        if enabled {
+            _ = await connectAndEnableAutoSync(
+                existingProfile: existingProfile,
+                in: modelContext,
+                now: now
+            )
+        } else {
+            persistAutoSyncEnabled(false)
+            isErrorStatus = false
+            statusMessage = "Автосинхронізацію вимкнено. Зріст і вагу можна редагувати вручну."
+        }
+    }
+
+    /// Автоматично оновлює зріст і вагу у профілі при запуску або поверненні в додаток, якщо автосинхронізація увімкнена.
+    @discardableResult
+    func refreshAnthropometryIfAutoSyncEnabled(
+        in modelContext: ModelContext,
+        now: Date = Date()
+    ) async -> HealthKitAnthropometrySnapshot? {
+        guard isAutoSyncEnabled, store.isHealthDataAvailable, !isSyncing else {
+            return nil
+        }
+        let existingProfile = (try? modelContext.fetch(FetchDescriptor<AthleteProfile>()))?.first
+        return await syncAnthropometry(
+            into: existingProfile,
+            in: modelContext,
+            quietWhenEmpty: true,
+            now: now
+        )
     }
 
     /// Підтягує останні значення зросту (см) та ваги (кг) із локального Apple Health у `AthleteProfile`.
@@ -28,6 +119,7 @@ final class HealthKitService {
     func syncAnthropometry(
         into existingProfile: AthleteProfile?,
         in modelContext: ModelContext,
+        quietWhenEmpty: Bool = false,
         now: Date = Date()
     ) async -> HealthKitAnthropometrySnapshot? {
         guard store.isHealthDataAvailable else {
@@ -52,7 +144,9 @@ final class HealthKitService {
             )
 
             guard snapshot.hasAnyValue else {
-                statusMessage = "В Apple Здоров'ї немає записів зросту чи ваги (або доступ не надано). Можна ввести їх вручну."
+                if !quietWhenEmpty {
+                    statusMessage = "В Apple Здоров'ї немає записів зросту чи ваги (або доступ не надано). Можна ввести їх вручну."
+                }
                 isErrorStatus = false
                 return snapshot
             }
@@ -76,7 +170,7 @@ final class HealthKitService {
             }
 
             try? modelContext.save()
-            statusMessage = "Антропометрію синхронізовано з Apple Здоров'ям."
+            statusMessage = "Зріст і вагу синхронізовано з Apple Здоров'ям."
             isErrorStatus = false
             return snapshot
         } catch {
@@ -129,11 +223,22 @@ final class HealthKitService {
         return max(20 * 60, Double(totalSets) * 150)
     }
 
+    /// Перевіряє, чи було конкретне тренування вже експортоване в Apple Здоров'я.
+    func isWorkoutExported(
+        _ workout: WorkoutRecord,
+        userDefaults overrideDefaults: UserDefaults? = nil,
+        exportedKey: String = exportedWorkoutsDefaultsKey
+    ) -> Bool {
+        let defaults = overrideDefaults ?? self.userDefaults
+        let exportedIDs = Set(defaults.stringArray(forKey: exportedKey) ?? [])
+        return exportedIDs.contains(workout.id.uuidString)
+    }
+
     /// Зберігає одне силове тренування в Apple Health (із захистом від дублювання за `workout.id`).
     @discardableResult
     func exportWorkout(
         _ workout: WorkoutRecord,
-        userDefaults: UserDefaults = .standard,
+        userDefaults overrideDefaults: UserDefaults? = nil,
         exportedKey: String = exportedWorkoutsDefaultsKey
     ) async -> Bool {
         guard store.isHealthDataAvailable else {
@@ -142,7 +247,8 @@ final class HealthKitService {
             return false
         }
 
-        var exportedIDs = Set(userDefaults.stringArray(forKey: exportedKey) ?? [])
+        let defaults = overrideDefaults ?? self.userDefaults
+        var exportedIDs = Set(defaults.stringArray(forKey: exportedKey) ?? [])
         let workoutKey = workout.id.uuidString
         if exportedIDs.contains(workoutKey) {
             statusMessage = "Це тренування вже збережене в Apple Здоров'ї."
@@ -163,7 +269,7 @@ final class HealthKitService {
                 exerciseCount: workout.exercises.count
             )
             exportedIDs.insert(workoutKey)
-            userDefaults.set(Array(exportedIDs).sorted(), forKey: exportedKey)
+            defaults.set(Array(exportedIDs).sorted(), forKey: exportedKey)
             statusMessage = "Тренування збережено в Apple Здоров'я."
             isErrorStatus = false
             return true
@@ -178,7 +284,7 @@ final class HealthKitService {
     @discardableResult
     func exportWorkouts(
         _ workouts: [WorkoutRecord],
-        userDefaults: UserDefaults = .standard,
+        userDefaults overrideDefaults: UserDefaults? = nil,
         exportedKey: String = exportedWorkoutsDefaultsKey
     ) async -> Int {
         guard store.isHealthDataAvailable else {
@@ -187,7 +293,8 @@ final class HealthKitService {
             return 0
         }
 
-        var exportedIDs = Set(userDefaults.stringArray(forKey: exportedKey) ?? [])
+        let defaults = overrideDefaults ?? self.userDefaults
+        var exportedIDs = Set(defaults.stringArray(forKey: exportedKey) ?? [])
         let pending = workouts
             .sorted { $0.date < $1.date }
             .filter { !exportedIDs.contains($0.id.uuidString) }
@@ -217,15 +324,25 @@ final class HealthKitService {
                 exportedIDs.insert(workout.id.uuidString)
                 newlyExported += 1
             }
-            userDefaults.set(Array(exportedIDs).sorted(), forKey: exportedKey)
+            defaults.set(Array(exportedIDs).sorted(), forKey: exportedKey)
             statusMessage = "Експортовано тренувань в Apple Здоров'я: \(newlyExported)."
             isErrorStatus = false
             return newlyExported
         } catch {
-            userDefaults.set(Array(exportedIDs).sorted(), forKey: exportedKey)
+            defaults.set(Array(exportedIDs).sorted(), forKey: exportedKey)
             statusMessage = "Помилка експорту тренувань в Apple Здоров'я: \(error.localizedDescription)"
             isErrorStatus = true
             return 0
         }
+    }
+
+    private func markOnboardingCompleted() {
+        hasCompletedOnboarding = true
+        userDefaults.set(true, forKey: Self.onboardingCompletedDefaultsKey)
+    }
+
+    private func persistAutoSyncEnabled(_ enabled: Bool) {
+        isAutoSyncEnabled = enabled
+        userDefaults.set(enabled, forKey: Self.autoSyncEnabledDefaultsKey)
     }
 }

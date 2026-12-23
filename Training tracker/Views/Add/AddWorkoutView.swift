@@ -4,12 +4,11 @@ import SwiftUI
 
 struct AddWorkoutView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(HealthKitService.self) private var envHealthKitService: HealthKitService?
 
     @Query(sort: \WorkoutRecord.date, order: .reverse) var workouts: [WorkoutRecord]
     @Query(sort: \Template.name, order: .forward) var templates: [Template]
     @Query(sort: \CustomExercise.name, order: .forward) private var customExercises: [CustomExercise]
-
-    @AppStorage(HealthKitService.autoSaveWorkoutsDefaultsKey) private var autoSaveToHealthKit = false
 
     @State private var selectedTemplate: Template?
     @State private var showAddTemplate = false
@@ -24,12 +23,26 @@ struct AddWorkoutView: View {
     @State private var setsInput: Int = 3
     @State private var repsInput: Int = 8
 
-    @State private var healthKitService = HealthKitService()
+    @State private var fallbackHealthKitService = HealthKitService()
+    @State private var lastCompletedWorkout: WorkoutRecord?
+    @State private var isLastWorkoutExportedToHealthKit = false
     @State private var showError = false
     @State private var errorMessage = ""
 
+    private var activeHealthKitService: HealthKitService {
+        envHealthKitService ?? fallbackHealthKitService
+    }
+
     private var draftTotalVolume: Double {
         WorkoutDraftExercise.totalVolume(for: draftExercises)
+    }
+
+    private var activeCompletedWorkout: WorkoutRecord? {
+        guard let completed = lastCompletedWorkout,
+              workouts.contains(where: { $0.id == completed.id }) else {
+            return nil
+        }
+        return completed
     }
 
     var body: some View {
@@ -40,6 +53,9 @@ struct AddWorkoutView: View {
                 exerciseBuilderSection
                 draftExercisesSection
                 saveWorkoutSection
+                if let completedWorkout = activeCompletedWorkout {
+                    completedWorkoutSection(completedWorkout)
+                }
                 historySection
             }
             .navigationTitle("Тренування")
@@ -126,11 +142,6 @@ struct AddWorkoutView: View {
         Section("Нове тренування") {
             TextField("Назва тренування (необов'язково)", text: $customWorkoutName)
                 .frame(minHeight: 36)
-
-            if healthKitService.isAvailable {
-                Toggle("Зберігати в Apple Здоров'я", isOn: $autoSaveToHealthKit)
-                    .frame(minHeight: 36)
-            }
         }
     }
 
@@ -200,6 +211,81 @@ struct AddWorkoutView: View {
             .controlSize(.large)
             .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
             .listRowBackground(Color.clear)
+        }
+    }
+
+    private func completedWorkoutSection(_ workout: WorkoutRecord) -> some View {
+        Section("Завершене тренування") {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .top) {
+                    Label {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("«\(workout.name)» збережено")
+                                .font(.subheadline.weight(.semibold))
+                            Text("\(Int(workout.totalWeight.rounded())) кг • Вправ: \(workout.exercises.count)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(.green)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        withAnimation {
+                            lastCompletedWorkout = nil
+                        }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Приховати картку завершеного тренування")
+                }
+
+                if activeHealthKitService.isAvailable {
+                    if isLastWorkoutExportedToHealthKit {
+                        Label("Експортовано в Apple Здоров'я", systemImage: "checkmark.seal.fill")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.green)
+                    } else {
+                        Button {
+                            let service = activeHealthKitService
+                            Task {
+                                let exported = await service.exportWorkout(workout)
+                                if exported || service.isWorkoutExported(workout) {
+                                    isLastWorkoutExportedToHealthKit = true
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 8) {
+                                if activeHealthKitService.isSyncing {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                } else {
+                                    Image(systemName: "heart.text.square.fill")
+                                }
+                                Text("Експортувати тренування в Apple Здоров'я")
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.pink)
+                        .disabled(activeHealthKitService.isSyncing)
+                    }
+
+                    if activeHealthKitService.isErrorStatus,
+                       let message = activeHealthKitService.statusMessage {
+                        Text(message)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+            }
+            .padding(.vertical, 4)
         }
     }
 
@@ -349,10 +435,9 @@ struct AddWorkoutView: View {
             return
         }
 
-        if autoSaveToHealthKit {
-            Task {
-                _ = await healthKitService.exportWorkout(createdWorkout)
-            }
+        withAnimation {
+            lastCompletedWorkout = createdWorkout
+            isLastWorkoutExportedToHealthKit = activeHealthKitService.isWorkoutExported(createdWorkout)
         }
 
         exerciseNameInput = ""

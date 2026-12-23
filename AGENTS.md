@@ -11,7 +11,7 @@
 ## 1. Стек, структура та налаштування збірки
 
 - **Стек:** iOS (`17.0+`), **SwiftUI**, **SwiftData**, **Swift Charts**, **HealthKit**, **AVFoundation**, **PhotosUI**, **UniformTypeIdentifiers**, **Swift Testing** (`Training trackerTests`).
-- **Info.plist та Entitlements:** `GENERATE_INFOPLIST_FILE = YES`. Ключі приватності (`NS*UsageDescription`) додавати через Xcode build settings, не створювати ручний `Info.plist`. Capability `HealthKit` увімкнена у `Training tracker/Training tracker.entitlements` (`com.apple.developer.healthkit`).
+- **Info.plist та Entitlements:** `GENERATE_INFOPLIST_FILE = YES`. Ключі приватності (`NS*UsageDescription`) додавати через Xcode build settings (`AddInfoPlist` / `UpdateTargetBuildSetting`), не створювати ручний `Info.plist`. Capability `HealthKit` увімкнена у `Training tracker/Training tracker.entitlements` (`com.apple.developer.healthkit`).
 - **Синхронізовані групи:** проєкт використовує `PBXFileSystemSynchronizedRootGroup` — будь-який новий `.swift` файл або ресурс бандла (як-от `.json`) у `Training tracker/` додається до збірки автоматично.
 - **Структура папок (`Training tracker/`):** дотримуватися принципу «один тип — один файл» і розкладати файли строго за призначенням:
   - `App/` — точка входу (`Training_trackerApp.swift`), `Assets.xcassets` та офлайн JSON-ресурси бандла (`BuiltInExercises.json`).
@@ -22,7 +22,7 @@
   - `Services/` — сервіси, реєстри типів, бізнес-логіка, моделі чернеток/аналітики/бекапу та `@Observable`-класи (`StarterDataSeeder`, `ExerciseCatalog`, `CatalogExerciseItem`, `JumpRegistry`, `SprintStopwatch`, `SprintAudioStarter`, `SprintAnalytics`, `SprintSplitSegment`, `SprintSegmentDelta`, `SprintComparisonResult`, `SprintDraftSplit`, `SprintVelocityChartPoint`, `TransferredVideoMovie`, `VideoFrameScrubber`, `JumpVideoAnalyzer`, `SprintVideoAnalyzer`, `JumpAnalytics`, `CNSReadinessSummary`, `EURSummary`, `WorkoutAnalytics`, `WorkoutDraftExercise`, `ExerciseProgressPoint`, `HealthKitAnthropometrySnapshot`, `AppleHealthStoreAdapter`, `HealthKitService`, `BackupProfileDTO`, `BackupExerciseDTO`, `BackupCustomExerciseDTO`, `BackupTemplateDTO`, `BackupWorkoutDTO`, `BackupJumpDTO`, `BackupSprintDTO`, `TrainingBackupPayload`, `BackupImportSummary`, `BackupExportDocument`, `LocalBackupService`).
   - `Views/Add/` — екрани створення/додавання записів (`AddWorkoutView`, `AddTemplateView`, `AddJumpRecordView`, `ManualSprintView`).
   - `Views/Edit/` — екрани редагування та деталей записів (`EditWorkoutView`, `EditTemplateView`, `EditJumpRecordView`, `SprintDetailView`).
-  - `Views/Components/` — перевикористовувані UI-підсекції та компоненти (`VideoFrameScrubberSection`, `JumpVideoMeasurementSection`, `SprintVideoMeasurementSection`, `DraftExerciseEditorRow`, `ExerciseBuilderSectionContent`, `ExerciseCatalogPickerView`, `AthleteProfileSection`, `LocalBackupSection`).
+  - `Views/Components/` — перевикористовувані UI-підсекції та компоненти (`VideoFrameScrubberSection`, `JumpVideoMeasurementSection`, `SprintVideoMeasurementSection`, `DraftExerciseEditorRow`, `ExerciseBuilderSectionContent`, `ExerciseCatalogPickerView`, `AthleteProfileSection`, `HealthKitOnboardingSheet`, `LocalBackupSection`).
   - `Views/Screens/` — кореневий `TabView` та основні вкладки (`MainTabView`, `SprintView`, `ProgressDashboardView`).
 
 ## 2. Критичні правила SwiftData
@@ -37,7 +37,7 @@
 ## 3. Swift Concurrency та компілятор
 
 Проєкт збирається з `SWIFT_VERSION = 5.0`, `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, `SWIFT_APPROACHABLE_CONCURRENCY = YES`, `SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES`:
-- **Делегати Objective-C та `FileDocument`:** методи протоколів на кшталт `AVSpeechSynthesizerDelegate` та типи `FileDocument` позначати `nonisolated` і переходити на `@MainActor` (`Task { @MainActor in ... }`) перед зміною стану.
+- **Делегати Objective-C та `FileDocument`:** методи протоколів на кшталт `AVSpeechSynthesizerDelegate` та типи `FileDocument` позначати `nonisolated` і переходити на `@MainActor` (`Task { @MainActor in ... }`) перед зміною стану. Статичні константи, які використовуються як значення параметрів за замовчуванням у методах `@MainActor`-класів, позначати `nonisolated static let`.
 - **`@Sendable` замикання:** не звертатися напряму до `@MainActor`-властивості усередині `@Sendable` замикань (наприклад, у `PhotosPicker`); попередньо захоплювати локальний `let`.
 - **Явні імпорти:** імпортувати кожен модуль, API якого використовується (`Foundation`, `SwiftData`, `SwiftUI`, `Charts`, `HealthKit`, `AVFoundation`, `PhotosUI`, `UniformTypeIdentifiers` тощо).
 
