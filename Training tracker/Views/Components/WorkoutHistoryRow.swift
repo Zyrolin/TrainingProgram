@@ -33,14 +33,15 @@ struct WorkoutHistoryRow: View {
                     .foregroundStyle(.secondary)
             } else {
                 ForEach(workout.exercises) { exercise in
-                    HStack {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(exercise.exerciseName)
                             .font(.subheadline)
                             .foregroundStyle(.primary)
-                        Spacer()
-                        Text("\(exercise.weight, specifier: "%.1f") кг | \(exercise.sets)×\(exercise.reps)")
+                        Spacer(minLength: 8)
+                        Text(exercise.formattedSetsSummary)
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.trailing)
                     }
                 }
             }

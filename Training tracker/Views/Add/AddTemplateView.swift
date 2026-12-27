@@ -14,11 +14,7 @@ struct AddTemplateView: View {
 
     @State private var templateName: String = ""
     @State private var draftExercises: [WorkoutDraftExercise] = []
-
-    @State private var exerciseNameInput: String = ""
-    @State private var exerciseWeightInput: String = ""
-    @State private var exerciseSets: Int = 3
-    @State private var exerciseReps: Int = 8
+    @State private var builderDraft: WorkoutDraftExercise = Self.makeEmptyBuilderDraft()
 
     @State private var showError = false
     @State private var errorMessage = ""
@@ -27,24 +23,33 @@ struct AddTemplateView: View {
         self.onTemplateSaved = onTemplateSaved
     }
 
+    private static func makeEmptyBuilderDraft() -> WorkoutDraftExercise {
+        WorkoutDraftExercise(
+            name: "",
+            setDrafts: WorkoutDraftExercise.makeUniformSetDrafts(
+                weightInput: "",
+                sets: 3,
+                reps: 8
+            )
+        )
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section("Назва шаблону") {
-                    TextField("Наприклад: Вибухова сила / Ноги", text: $templateName)
+                    TextField("Назва шаблону тренування", text: $templateName)
                         .frame(minHeight: 36)
                 }
 
                 Section("Додати вправу до шаблону") {
                     ExerciseBuilderSectionContent(
-                        exerciseName: $exerciseNameInput,
-                        weightInput: $exerciseWeightInput,
-                        sets: $exerciseSets,
-                        reps: $exerciseReps,
+                        builderDraft: $builderDraft,
                         workouts: workouts,
                         templates: templates,
                         customExercises: customExercises,
                         addButtonTitle: "Додати вправу",
+                        prefillFromHistory: true,
                         onAddExercise: { addDraftExercise() }
                     )
                 }
@@ -58,7 +63,11 @@ struct AddTemplateView: View {
                     } else {
                         ForEach($draftExercises) { $draft in
                             let targetID = draft.id
-                            DraftExerciseEditorRow(draft: $draft) {
+                            DraftExerciseEditorRow(
+                                draft: $draft,
+                                history: workouts,
+                                prefillOnExerciseChange: true
+                            ) {
                                 withAnimation {
                                     draftExercises.removeAll { $0.id == targetID }
                                 }
@@ -98,26 +107,23 @@ struct AddTemplateView: View {
     private func addDraftExercise() -> Bool {
         AthleteProfile.dismissKeyboard()
 
-        let cleanName = exerciseNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanName.isEmpty else {
-            presentError("Введіть назву вправи.")
+        guard !builderDraft.trimmedName.isEmpty else {
+            presentError("Оберіть вправу з бази вправ.")
             return false
         }
 
-        let candidate = WorkoutDraftExercise(
-            name: cleanName,
-            weightInput: exerciseWeightInput,
-            sets: exerciseSets,
-            reps: exerciseReps
+        guard builderDraft.parsedSetWeights != nil else {
+            presentError("Введіть коректну вагу в кілограмах у кожному підході.")
+            return false
+        }
+
+        draftExercises.append(
+            WorkoutDraftExercise(
+                name: builderDraft.trimmedName,
+                setDrafts: builderDraft.setDrafts
+            )
         )
-        guard candidate.parsedWeight != nil else {
-            presentError("Введіть коректну вагу в кілограмах.")
-            return false
-        }
-
-        draftExercises.append(candidate)
-        exerciseNameInput = ""
-        exerciseWeightInput = ""
+        builderDraft = Self.makeEmptyBuilderDraft()
         return true
     }
 
@@ -130,8 +136,10 @@ struct AddTemplateView: View {
             return
         }
 
-        let hasPendingName = !exerciseNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let hasPendingWeight = !exerciseWeightInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasPendingName = !builderDraft.trimmedName.isEmpty
+        let hasPendingWeight = builderDraft.setDrafts.contains {
+            !$0.weightInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
         if hasPendingName || hasPendingWeight {
             guard addDraftExercise() else { return }
         }
@@ -139,7 +147,7 @@ struct AddTemplateView: View {
         var exercises: [Exercise] = []
         for draft in draftExercises {
             guard !draft.trimmedName.isEmpty else {
-                presentError("Назва вправи не може бути порожньою.")
+                presentError("Оберіть вправу з бази для кожного рядка шаблону.")
                 return
             }
             guard let built = draft.makeExercise() else {

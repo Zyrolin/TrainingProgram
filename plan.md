@@ -49,7 +49,7 @@
 - [x] Перевірити повністю офлайн-роботу (авіарежим): аудит коду підтвердив 0 мережевих запитів і `ModelConfiguration(cloudKitDatabase: .none)` у всіх контейнерах; вбудована база з 53 вправ, власні вправи, стартові дані та всі записи працюють повністю без мережі.
 - [x] Провести фінальний прогін тестів (`48/48 passed`, `0 errors, 0 warnings`), наскрізний регресійний тест усіх вкладок, профілю, `HealthKit` і бекапу та перевірку запуску на симуляторі без помилок міграції чи UIKit.
 
-## Етап 5. Виправлення Apple Health та спрощення UX (Поточний)
+## Етап 5. Виправлення Apple Health та спрощення UX (Завершено)
 
 ### Етап 5.1. Apple Health (`HealthKit`) (Завершено)
 - [x] **Баг (критичний): виліт додатку під час синхронізації з Apple Health:** знайдено та усунено причину `SIGABRT` (`NSInvalidArgumentException` від `HKHealthStore.requestAuthorization` через відсутні в `project.pbxproj` ключі `INFOPLIST_KEY_NSHealthShareUsageDescription` і `INFOPLIST_KEY_NSHealthUpdateUsageDescription`), додано обидва українські описи приватності через `AddInfoPlist`, захисну валідацію `AppleHealthStoreAdapter.validateUsageDescriptions(in:)` перед Objective-C викликом, коректний інтервал завершених тренувань `resolvedWorkoutInterval` і регресійний тест на `Bundle.main.infoDictionary`.
@@ -63,14 +63,14 @@
 - [x] **Нова початкова вкладка «Стан»:** додано першу вкладку `StatusView` (`AppTab.status` — початкова) з оглядом стану атлета за 7 днів (`StatusAnalytics`, `AthleteActivitySummary`), готовністю ЦНС (`CNSReadinessCard`), індексом `EUR` (`EURSummaryCard`), PR зі стрибків і спринтів (`JumpPersonalRecordsGrid`, `SprintPersonalRecordsGrid`) та останньою активністю; ці блоки винесено з `ProgressDashboardView`, а правило навігації (5 вкладок) оновлено в `AGENTS.md`.
 - [x] **Резервна копія:** замінено секцію `LocalBackupSection` на компактне меню `BackupMenuButton` у самому кінці вкладки «Прогрес» та реалізовано `AutoBackupService` (автоматичне локальне збереження JSON-копії раз на 7 днів у `Documents/Backups` при запуску з ротацією останніх 5 файлів і можливістю відновлення офлайн; `51/51 passed`).
 
-### Етап 5.3. Конструктор тренувань
-- [ ] **Прибрати поле «Назва вправи»** з `ExerciseBuilderSectionContent`: вправа обирається з каталогу або створюється як власна (`CustomExercise`) уже з назвою.
-- [ ] **Підходи з окремими вагами та автозаповнення:**
-  - вага, введена в першому підході, автоматично дублюється в решту підходів (з можливістю змінити окремий підхід);
-  - при тренуванні за шаблоном або повторенні вже виконаного тренування ваги й повтори підтягуються з останнього виконання цієї вправи;
-  - потребує зміни моделі (напр. `setWeights: [Double]? = nil` / `setReps: [Int]? = nil` у `Exercise` або нова `@Model` підходу) з безпечною легкою міграцією, оновленням тоннажу, бекапу (`BackupExerciseDTO`) і тестів.
+### Етап 5.3. Конструктор тренувань (Завершено)
+- [x] **Прибрати поле «Назва вправи»** з `ExerciseBuilderSectionContent` та `DraftExerciseEditorRow`: вправа обирається з офлайн-каталогу (`ExerciseCatalogPickerView`) або зі швидких підказок чи створюється як власна (`CustomExercise`) безпосередньо в каталозі вже з назвою.
+- [x] **Підходи з окремими вагами та автозаповнення:**
+  - додано `WorkoutDraftSet` і підтримку індивідуальних підходів у `WorkoutDraftExercise`, де вага, введена в 1-му підході, автоматично дублюється в усі незмінені окремо підходи (з можливістю змінити вагу й повтори будь-якого окремого підходу);
+  - реалізовано `WorkoutAnalytics.latestExecutedExercise(named:in:)`, підтягування останніх ваг і повторів при тренуванні за шаблоном (`WorkoutDraftExercise.from(template:history:)`), повторенні виконаного тренування (`Повторити виконане тренування` в `AddWorkoutView`, `WorkoutDraftExercise.from(repeatingWorkout:history:)`) та виборі вправи в конструкторі;
+  - розширено `Exercise` опціональними полями `setWeights: [Double]? = nil` та `setReps: [Int]? = nil` із безпечною легкою міграцією SwiftData, оновлено розрахунок тоннажу (`Exercise.totalVolume`, `WorkoutRecord.calculateTotalWeight`), графіки прогресу (`maxSetWeight`), історію (`WorkoutHistoryRow`), бекап JSON/CSV (`BackupExerciseDTO`, `LocalBackupService`) та юніт-тести (`55/55 passed`).
 
-## Етап 6. Типи вправ: обладнання та одиниці виміру
+## Етап 6. Типи вправ: обладнання та одиниці виміру (Поточний)
 - [ ] Додати до вправ **тип обладнання** (`EquipmentType`: штанга/гриф, гантелі, гиря, тренажер, блок/кросовер, власна вага, еспандер, медбол тощо) та **тип вимірювання** (`ExerciseMeasurementType`: кг × повтори, лише повтори, секунди (час утримання), кг × секунди, метри/дистанція тощо) з допустимими комбінаціями.
 - [ ] Розширити `BuiltInExercises.json` / `CatalogExerciseItem`, `CustomExercise` та `Exercise` новими полями (`Optional` або зі значенням за замовчуванням для легкої міграції), додати фільтр каталогу за обладнанням.
 - [ ] Адаптувати UI введення підходів під тип вимірювання, рахувати тоннаж лише для вагових вправ, оновити графіки прогресу, бекап JSON/CSV і тести.

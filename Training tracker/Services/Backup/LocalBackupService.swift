@@ -63,7 +63,9 @@ enum LocalBackupService {
                         exerciseName: exercise.exerciseName,
                         weight: exercise.weight,
                         sets: exercise.sets,
-                        reps: exercise.reps
+                        reps: exercise.reps,
+                        setWeights: exercise.setWeights,
+                        setReps: exercise.setReps
                     )
                 }
             return BackupTemplateDTO(name: template.name, exercises: sortedExercises)
@@ -78,7 +80,9 @@ enum LocalBackupService {
                         exerciseName: exercise.exerciseName,
                         weight: exercise.weight,
                         sets: exercise.sets,
-                        reps: exercise.reps
+                        reps: exercise.reps,
+                        setWeights: exercise.setWeights,
+                        setReps: exercise.setReps
                     )
                 }
             return BackupWorkoutDTO(
@@ -356,7 +360,7 @@ enum LocalBackupService {
             let normalized = WorkoutAnalytics.normalizedExerciseKey(dto.name)
             guard !normalized.isEmpty else { continue }
             if customIDs.contains(dto.id) || normalizedCustomNames.contains(normalized) || builtInNames.contains(normalized) {
-                summary.duplicatesSkipped += 1
+                summary.duplicatesSkipped = summary.duplicatesSkipped + 1
                 continue
             }
             let category = ExerciseCategory(rawValue: dto.categoryRawValue) ?? .legs
@@ -389,7 +393,9 @@ enum LocalBackupService {
                     exerciseName: ex.exerciseName,
                     weight: ex.weight,
                     sets: ex.sets,
-                    reps: ex.reps
+                    reps: ex.reps,
+                    setWeights: ex.setWeights,
+                    setReps: ex.setReps
                 )
             }
             let template = Template(name: dto.name.trimmingCharacters(in: .whitespacesAndNewlines), exercises: exercises)
@@ -412,15 +418,20 @@ enum LocalBackupService {
                     exerciseName: ex.exerciseName,
                     weight: ex.weight,
                     sets: ex.sets,
-                    reps: ex.reps
+                    reps: ex.reps,
+                    setWeights: ex.setWeights,
+                    setReps: ex.setReps
                 )
             }
+            let resolvedTotalWeight = exercises.isEmpty
+                ? dto.totalWeight
+                : WorkoutRecord.calculateTotalWeight(for: exercises)
             let workout = WorkoutRecord(
                 id: dto.id,
                 exercises: exercises,
                 date: dto.date,
                 name: dto.name,
-                totalWeight: dto.totalWeight
+                totalWeight: resolvedTotalWeight
             )
             context.insert(workout)
             workoutIDs.insert(dto.id)

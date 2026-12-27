@@ -11,22 +11,30 @@ struct AddWorkoutView: View {
     @Query(sort: \CustomExercise.name, order: .forward) private var customExercises: [CustomExercise]
 
     @State private var selectedTemplate: Template?
+    @State private var repeatedWorkoutID: UUID?
     @State private var showAddTemplate = false
     @State private var templateToEdit: Template?
 
     @State private var customWorkoutName: String = ""
     @State private var draftExercises: [WorkoutDraftExercise] = []
-
-    @State private var exerciseNameInput: String = ""
-    @State private var weightInput: String = ""
-    @State private var setsInput: Int = 3
-    @State private var repsInput: Int = 8
+    @State private var builderDraft: WorkoutDraftExercise = Self.makeEmptyBuilderDraft()
 
     @State private var fallbackHealthKitService = HealthKitService()
     @State private var lastCompletedWorkout: WorkoutRecord?
     @State private var isLastWorkoutExportedToHealthKit = false
     @State private var showError = false
     @State private var errorMessage = ""
+
+    private static func makeEmptyBuilderDraft() -> WorkoutDraftExercise {
+        WorkoutDraftExercise(
+            name: "",
+            setDrafts: WorkoutDraftExercise.makeUniformSetDrafts(
+                weightInput: "",
+                sets: 3,
+                reps: 8
+            )
+        )
+    }
 
     private var activeHealthKitService: HealthKitService {
         envHealthKitService ?? fallbackHealthKitService
@@ -44,6 +52,20 @@ struct AddWorkoutView: View {
         return completed
     }
 
+    private var activeRepeatedWorkout: WorkoutRecord? {
+        guard let repeatedWorkoutID else { return nil }
+        return workouts.first { $0.id == repeatedWorkoutID }
+    }
+
+    private var selectedTemplateBinding: Binding<Template?> {
+        Binding(
+            get: { selectedTemplate },
+            set: { newTemplate in
+                applySelectedTemplate(newTemplate)
+            }
+        )
+    }
+
     var body: some View {
         NavigationStack {
             List {
@@ -59,12 +81,9 @@ struct AddWorkoutView: View {
             .navigationTitle("Тренування")
             .profileToolbar()
             .scrollDismissesKeyboard(.interactively)
-            .onChange(of: selectedTemplate) { _, newTemplate in
-                applySelectedTemplate(newTemplate)
-            }
             .sheet(isPresented: $showAddTemplate) {
                 AddTemplateView { newTemplate in
-                    selectedTemplate = newTemplate
+                    applySelectedTemplate(newTemplate)
                 }
             }
             .sheet(item: $templateToEdit, onDismiss: {
@@ -74,7 +93,7 @@ struct AddWorkoutView: View {
             }) { template in
                 EditTemplateView(template: template) {
                     if selectedTemplate?.persistentModelID == template.persistentModelID {
-                        selectedTemplate = nil
+                        applySelectedTemplate(nil)
                     }
                 }
             }
@@ -89,14 +108,46 @@ struct AddWorkoutView: View {
     // MARK: - Секції
 
     private var templatesSection: some View {
-        Section("Шаблони тренувань") {
-            Picker("Шаблон", selection: $selectedTemplate) {
+        Section {
+            Picker("Шаблон", selection: selectedTemplateBinding) {
                 Text("Не використовувати").tag(nil as Template?)
                 ForEach(templates) { template in
                     Text(template.name).tag(template as Template?)
                 }
             }
             .frame(minHeight: 36)
+
+            if !workouts.isEmpty {
+                Menu {
+                    ForEach(Array(workouts.prefix(15))) { pastWorkout in
+                        Button {
+                            applyRepeatedWorkout(pastWorkout)
+                        } label: {
+                            let dateText = pastWorkout.date.formatted(date: .numeric, time: .omitted)
+                            Text("\(pastWorkout.name) • \(dateText)")
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Label(
+                            activeRepeatedWorkout.map { "Повтор: «\($0.name)»" }
+                                ?? "Повторити виконане тренування",
+                            systemImage: "arrow.clockwise.circle"
+                        )
+                        .font(.subheadline)
+
+                        Spacer()
+
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(minHeight: 36)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+            }
 
             if let selectedTemplate {
                 Button {
@@ -131,6 +182,12 @@ struct AddWorkoutView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.borderless)
+        } header: {
+            Text("Шаблони тренувань")
+        } footer: {
+            if selectedTemplate != nil || activeRepeatedWorkout != nil {
+                Text("Робочі ваги та повтори підтягнуто з останнього виконання кожної вправи.")
+            }
         }
     }
 
@@ -144,14 +201,12 @@ struct AddWorkoutView: View {
     private var exerciseBuilderSection: some View {
         Section("Додати вправу") {
             ExerciseBuilderSectionContent(
-                exerciseName: $exerciseNameInput,
-                weightInput: $weightInput,
-                sets: $setsInput,
-                reps: $repsInput,
+                builderDraft: $builderDraft,
                 workouts: workouts,
                 templates: templates,
                 customExercises: customExercises,
                 addButtonTitle: "Додати вправу до тренування",
+                prefillFromHistory: true,
                 onAddExercise: { addDraftExercise() }
             )
         }
@@ -160,14 +215,18 @@ struct AddWorkoutView: View {
     private var draftExercisesSection: some View {
         Section {
             if draftExercises.isEmpty {
-                Text("Список вправ порожній. Додайте вправу вище або оберіть шаблон.")
+                Text("Список вправ порожній. Додайте вправу вище, оберіть шаблон або повторіть минуле тренування.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 4)
             } else {
                 ForEach($draftExercises) { $draft in
                     let targetID = draft.id
-                    DraftExerciseEditorRow(draft: $draft) {
+                    DraftExerciseEditorRow(
+                        draft: $draft,
+                        history: workouts,
+                        prefillOnExerciseChange: true
+                    ) {
                         withAnimation {
                             draftExercises.removeAll { $0.id == targetID }
                         }
@@ -288,47 +347,54 @@ struct AddWorkoutView: View {
     // MARK: - Логіка
 
     private func applySelectedTemplate(_ template: Template?) {
+        selectedTemplate = template
+        repeatedWorkoutID = nil
         if let template {
             customWorkoutName = template.name
-            draftExercises = WorkoutDraftExercise.from(template: template)
+            draftExercises = WorkoutDraftExercise.from(template: template, history: workouts)
         } else {
             customWorkoutName = ""
             draftExercises = []
         }
     }
 
+    private func applyRepeatedWorkout(_ workout: WorkoutRecord) {
+        selectedTemplate = nil
+        repeatedWorkoutID = workout.id
+        customWorkoutName = workout.name
+        draftExercises = WorkoutDraftExercise.from(repeatingWorkout: workout, history: workouts)
+    }
+
     @discardableResult
     private func addDraftExercise() -> Bool {
         AthleteProfile.dismissKeyboard()
 
-        let cleanName = exerciseNameInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cleanName.isEmpty else {
-            presentError("Введіть назву вправи.")
+        guard !builderDraft.trimmedName.isEmpty else {
+            presentError("Оберіть вправу з бази вправ.")
             return false
         }
 
-        let candidate = WorkoutDraftExercise(
-            name: cleanName,
-            weightInput: weightInput,
-            sets: setsInput,
-            reps: repsInput
+        guard builderDraft.parsedSetWeights != nil else {
+            presentError("Введіть коректну вагу в кілограмах у кожному підході.")
+            return false
+        }
+
+        let added = WorkoutDraftExercise(
+            name: builderDraft.trimmedName,
+            setDrafts: builderDraft.setDrafts
         )
-        guard candidate.parsedWeight != nil else {
-            presentError("Введіть коректну вагу в кілограмах.")
-            return false
-        }
-
-        draftExercises.append(candidate)
-        exerciseNameInput = ""
-        weightInput = ""
+        draftExercises.append(added)
+        builderDraft = Self.makeEmptyBuilderDraft()
         return true
     }
 
     private func saveWorkout() {
         AthleteProfile.dismissKeyboard()
 
-        let hasPendingName = !exerciseNameInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let hasPendingWeight = !weightInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let hasPendingName = !builderDraft.trimmedName.isEmpty
+        let hasPendingWeight = builderDraft.setDrafts.contains {
+            !$0.weightInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
 
         if hasPendingName || hasPendingWeight {
             guard addDraftExercise() else { return }
@@ -341,16 +407,18 @@ struct AddWorkoutView: View {
 
         for draft in draftExercises {
             if draft.trimmedName.isEmpty {
-                presentError("Назва вправи не може бути порожньою.")
+                presentError("Оберіть вправу з бази для кожного рядка тренування.")
                 return
             }
-            if draft.parsedWeight == nil {
+            if draft.parsedSetWeights == nil {
                 presentError("Перевірте коректність ваги у вправі «\(draft.trimmedName)».")
                 return
             }
         }
 
-        let fallbackName = selectedTemplate?.name ?? "Тренування без шаблону"
+        let fallbackName = selectedTemplate?.name
+            ?? activeRepeatedWorkout?.name
+            ?? "Тренування без шаблону"
         guard let createdWorkout = WorkoutAnalytics.createWorkout(
             name: customWorkoutName,
             drafts: draftExercises,
@@ -366,14 +434,21 @@ struct AddWorkoutView: View {
             isLastWorkoutExportedToHealthKit = activeHealthKitService.isWorkoutExported(createdWorkout)
         }
 
-        exerciseNameInput = ""
-        weightInput = ""
-        setsInput = 3
-        repsInput = 8
+        builderDraft = Self.makeEmptyBuilderDraft()
+
+        var updatedHistory = workouts
+        if !updatedHistory.contains(where: { $0.id == createdWorkout.id }) {
+            updatedHistory.insert(createdWorkout, at: 0)
+        }
 
         if let selectedTemplate {
-            applySelectedTemplate(selectedTemplate)
+            customWorkoutName = selectedTemplate.name
+            draftExercises = WorkoutDraftExercise.from(
+                template: selectedTemplate,
+                history: updatedHistory
+            )
         } else {
+            repeatedWorkoutID = nil
             customWorkoutName = ""
             draftExercises = []
         }
@@ -382,7 +457,7 @@ struct AddWorkoutView: View {
     private func deleteTemplate(_ template: Template) {
         withAnimation {
             if selectedTemplate?.persistentModelID == template.persistentModelID {
-                selectedTemplate = nil
+                applySelectedTemplate(nil)
             }
             modelContext.delete(template)
             try? modelContext.save()

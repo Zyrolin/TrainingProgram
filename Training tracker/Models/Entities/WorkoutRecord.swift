@@ -26,7 +26,7 @@ class WorkoutRecord {
 
     static func calculateTotalWeight(for exercises: [Exercise]) -> Double {
         exercises.reduce(0.0) { partialResult, exercise in
-            partialResult + exercise.weight * Double(exercise.sets * exercise.reps)
+            partialResult + exercise.totalVolume
         }
     }
 

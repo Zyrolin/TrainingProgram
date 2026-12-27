@@ -10,6 +10,26 @@ struct WorkoutAnalytics {
             .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "uk_UA"))
     }
 
+    /// Повертає останнє збережене виконання вправи з історії тренувань (за датою тренування).
+    static func latestExecutedExercise(
+        named exerciseName: String,
+        in workouts: [WorkoutRecord]
+    ) -> Exercise? {
+        let targetKey = normalizedExerciseKey(exerciseName)
+        guard !targetKey.isEmpty else { return nil }
+
+        let latestFirst = workouts.sorted { $0.date > $1.date }
+        for workout in latestFirst {
+            let matching = workout.exercises.filter {
+                normalizedExerciseKey($0.exerciseName) == targetKey
+            }
+            if let bestMatch = matching.max(by: { $0.totalVolume < $1.totalVolume }) {
+                return bestMatch
+            }
+        }
+        return nil
+    }
+
     static func uniqueExerciseNames(
         from workouts: [WorkoutRecord],
         templates: [Template] = []
@@ -74,9 +94,9 @@ struct WorkoutAnalytics {
             }
             guard !matching.isEmpty else { continue }
 
-            let maxWeight = matching.map(\.weight).max() ?? 0
+            let maxWeight = matching.map(\.maxSetWeight).max() ?? 0
             let volume = matching.reduce(0.0) {
-                $0 + $1.weight * Double($1.sets * $1.reps)
+                $0 + $1.totalVolume
             }
 
             points.append(

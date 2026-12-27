@@ -21,8 +21,8 @@
   - `Assets.xcassets/` — іконка додатку та `AccentColor`.
 - `Models/`:
   - `Entities/`:
-    - `WorkoutRecord.swift` — силове тренування (`id`, `date`, `name`, `totalWeight`, `exercises` з `.cascade`, `calculateTotalWeight(for:)`, `recalculateTotalWeight()`).
-    - `Exercise.swift` — вправа (`id`, `exerciseName`, `weight`, `sets`, `reps`).
+    - `WorkoutRecord.swift` — силове тренування (`id`, `date`, `name`, `totalWeight`, `exercises` з `.cascade`, `calculateTotalWeight(for:)` на основі `Exercise.totalVolume`, `recalculateTotalWeight()`).
+    - `Exercise.swift` — вправа (`id`, `exerciseName`, `weight`, `sets`, `reps`, опціональні `setWeights: [Double]? = nil` та `setReps: [Int]? = nil`, обчислення `resolvedSetWeights`, `resolvedSetReps`, `totalVolume`, `maxSetWeight`, `formattedSetsSummary`).
     - `CustomExercise.swift` — власна вправа користувача в локальному SwiftData (`id`, `name`, `categoryRawValue`, `notes?`, `createdAt`, `category: ExerciseCategory`).
     - `Template.swift` — шаблон тренування (`name`, `execrcises` з `.cascade`).
     - `JumpRecord.swift` — запис стрибка в SwiftData (`id`, `date`, `height`, `type: JumpType`, `typeIdentifier: String? = nil`, `flightTime?`, `contactTime?`, `notes?`, мапінг у `jumpDefinition: any JumpProtocol`, обчислення `rsi`, `formattedPrimaryResult`, `heightFromFlightTime`, `peakPowerWatts`).
@@ -35,9 +35,10 @@
       - `DropJump.swift` — стрибок у глибину (`DJ`, реалізує `RSIMeasurableJump`).
   - `DTOs/`:
     - `AthleteActivitySummary.swift` — підсумок активності атлета за вікно днів та давність останньої активності для вкладки «Стан».
-    - `BackupProfileDTO.swift`, `BackupExerciseDTO.swift`, `BackupCustomExerciseDTO.swift`, `BackupTemplateDTO.swift`, `BackupWorkoutDTO.swift`, `BackupJumpDTO.swift`, `BackupSprintDTO.swift`, `TrainingBackupPayload.swift`, `BackupImportSummary.swift` — `Codable`-моделі локального бекапу всіх сутностей додатку та підсумку імпорту.
+    - `BackupProfileDTO.swift`, `BackupExerciseDTO.swift`, `BackupCustomExerciseDTO.swift`, `BackupTemplateDTO.swift`, `BackupWorkoutDTO.swift`, `BackupJumpDTO.swift`, `BackupSprintDTO.swift`, `TrainingBackupPayload.swift`, `BackupImportSummary.swift` — `Codable`-моделі локального бекапу всіх сутностей додатку (включно з опціональними `setWeights` / `setReps` у `BackupExerciseDTO`) та підсумку імпорту.
     - `CatalogExerciseItem.swift` — `Codable`-елемент каталогу вправ (декодується з `BuiltInExercises.json` або створюється з локальної `CustomExercise`).
-    - `WorkoutDraftExercise.swift` — чернетка вправи з парсингом ваги, розрахунком об'єму та створенням нових екземплярів `Exercise`.
+    - `WorkoutDraftSet.swift` — чернетка окремого підходу вправи (`weightInput`, `reps`, `isWeightCustomized`, парсинг десяткової ваги та розрахунок об'єму підходу).
+    - `WorkoutDraftExercise.swift` — чернетка вправи з масивом підходів `setDrafts: [WorkoutDraftSet]`, автоматичним дублюванням ваги 1-го підходу в незмінені підходи, підтягуванням останніх ваг і повторів з історії (`from(template:history:)`, `from(repeatingWorkout:history:)`, `prefilledSetDrafts`) та створенням нових екземплярів `Exercise`.
     - `ExerciseProgressPoint.swift` — точка прогресу робочої ваги та об'єму конкретної вправи за датою тренування.
     - `CNSReadinessSummary.swift` — підсумок оцінки готовності ЦНС за `CMJ`.
     - `EURSummary.swift` — підсумок розрахунку *Eccentric Utilization Ratio* (`CMJ / SJ`).
@@ -75,7 +76,7 @@
 - `Services/`:
   - `Analytics/`:
     - `StatusAnalytics.swift` — розрахунок активності атлета за останні 7 днів (`activitySummary`), найкращих забігів за дистанціями (`bestSprintsByDistance`) та списку дистанцій для PR (`personalRecordDistances`).
-    - `WorkoutAnalytics.swift` — створення й оновлення `WorkoutRecord` та `Template` (з очищенням старих `Exercise`), нормалізація назв вправ та розрахунок хронологічної динаміки силових тренувань.
+    - `WorkoutAnalytics.swift` — пошук останнього виконання вправи `latestExecutedExercise(named:in:)`, створення й оновлення `WorkoutRecord` та `Template` (з очищенням старих `Exercise`), нормалізація назв вправ та розрахунок хронологічної динаміки силових тренувань за `maxSetWeight` і `totalVolume`.
     - `JumpAnalytics.swift` — розрахунок PR за `jump.id` (`personalRecordsByJumpID`), готовності ЦНС (`cnsReadiness`) та індексу пружності `EUR = CMJ / SJ` (`eccentricUtilizationRatio`).
     - `SprintAnalytics.swift` — розбиття забігу на відрізки (`buildSegments`), пошук пікового сегмента (`peakSegment`), точки профілю швидкості (`velocityProfilePoints`), порівняння двох забігів однієї дистанції (`compare`), парсинг відміток метрів (`parseSplitDistanceMarks`).
   - `Jump/`:
@@ -97,21 +98,21 @@
   - `Backup/`:
     - `AutoBackupService.swift` — періодичне офлайн-збереження JSON-автокопій у `Documents/Backups` раз на 7 днів під час запуску або повернення в додаток із ротацією останніх 5 файлів.
     - `BackupExportDocument.swift` — `nonisolated` `FileDocument` для системного експорту JSON/CSV через `.fileExporter`.
-    - `LocalBackupService.swift` — генерація та парсинг локальних JSON і RFC-4180 CSV бекапів (усі 7 сутностей включно з `CustomExercise`), створення тимчасових файлів для `ShareLink` та ідемпотентний імпорт із пропуском дублікатів.
+    - `LocalBackupService.swift` — генерація та парсинг локальних JSON і RFC-4180 CSV бекапів (усі 7 сутностей включно з `CustomExercise` та по-підходними `setWeights`/`setReps`), створення тимчасових файлів для `ShareLink` та ідемпотентний імпорт із пропуском дублікатів.
 - `Views/`:
   - `Add/`:
-    - `AddWorkoutView.swift` — робоча вкладка конструктора силових тренувань (шаблони + довільний список вправ із вбудованого офлайн-каталогу та чіпів-підказок, показ тоннажу чернетки, картка завершеного тренування з кнопкою експорту в Apple Здоров'я, іконка профілю `.profileToolbar()`, без дублювання історії).
-    - `AddTemplateView.swift` — створення шаблону тренування зі спільним конструктором вправ і каталогом.
+    - `AddWorkoutView.swift` — робоча вкладка конструктора силових тренувань (шаблони й меню «Повторити виконане тренування» з автопідтягуванням останніх ваг і повторів, вибір вправ із офлайн-каталогу та чіпів-підказок, індивідуальні підходи з автодублюванням ваги 1-го підходу, показ тоннажу чернетки, картка завершеного тренування з кнопкою експорту в Apple Здоров'я, іконка профілю `.profileToolbar()`, без дублювання історії).
+    - `AddTemplateView.swift` — створення шаблону тренування зі спільним по-підходним конструктором вправ і каталогом.
     - `AddJumpRecordView.swift` — робоча вкладка замірів стрибків через `JumpRegistry`, `any JumpProtocol` та спільний таймер `SprintStopwatch` (3 режими, вага з загального профілю `AthleteProfile`, картка щойно збереженого заміру, іконка профілю `.profileToolbar()`, без окремого вікна ваги та без дублювання історії).
     - `ManualSprintView.swift` — ручне додавання результату спринта зі сплітами, опціональними відмітками метрів і live-аналізом відрізків.
   - `Edit/`:
-    - `EditWorkoutView.swift` — редагування збереженого силового тренування (назва, дата, вправи з каталогу, видалення).
+    - `EditWorkoutView.swift` — редагування збереженого силового тренування (назва, дата, по-підходні ваги й повтори вправ із каталогу, видалення).
     - `EditTemplateView.swift` — редагування збереженого шаблону тренування.
     - `EditJumpRecordView.swift` — редагування запису стрибка з поліморфною перевіркою `GroundContactJump` / `RSIMeasurableJump`.
     - `SprintDetailView.swift` — аналіз відрізків і пікової швидкості, графік профілю швидкості (`Swift Charts`), порівняння з PR або іншим забігом тієї ж дистанції та редагування запису спринта.
   - `Components/`:
-    - `DraftExerciseEditorRow.swift` — рядок inline-редагування вправи в чернетці тренування/шаблону з розділеними рядками контролів (`Button`, `Stepper`) без накладання в `List`/`Form`.
-    - `ExerciseBuilderSectionContent.swift` — перевикористовувана секція додавання та редагування вправ (підказки, відкриття каталогу, форма введення та список чернеток).
+    - `DraftExerciseEditorRow.swift` — рядок inline-редагування вправи в чернетці тренування/шаблону без текстового поля назви (назва змінюється через `ExerciseCatalogPickerView`) та з індивідуальними рядками підходів (вага й повтори кожного підходу).
+    - `ExerciseBuilderSectionContent.swift` — перевикористовувана секція додавання нової вправи без поля «Назва вправи» (вибір із `ExerciseCatalogPickerView` або чіпів-підказок, автопідтягування останнього виконання, по-підходне редагування з автодублюванням ваги 1-го підходу).
     - `ExerciseCatalogPickerView.swift` — модальний екран вибору вправи з офлайн-каталогу (фільтр за категорією, пошук, створення й видалення власних вправ `CustomExercise`).
     - `VideoFrameScrubberSection.swift` — спільний UI-компонент покадрової навігації по відео з галереї (`PhotosPicker`, прев'ю кадру з часом/FPS/номером кадру, `Slider`, кнопки `-5 / -1 кадр / +1 кадр / +5` та слот для доменних маркерів).
     - `JumpVideoMeasurementSection.swift` — підсекція покадрового відеоаналізу стрибка на базі `VideoFrameScrubberSection` з відображенням висоти, потужності та опціонального `RSI`.
@@ -120,7 +121,7 @@
     - `ProfileToolbarModifier.swift` — модифікатор `.profileToolbar()`, який додає іконку профілю в правий верхній кут `NavigationStack` і відкриває `ProfileView`.
     - `HealthKitOnboardingSheet.swift` — одноразовий стартовий екран підключення Apple Здоров'я при першому запуску додатку («Підключити Apple Здоров'я» / «Пропустити»).
     - `CNSReadinessCard.swift`, `EURSummaryCard.swift`, `JumpPersonalRecordsGrid.swift`, `SprintPersonalRecordsGrid.swift` — картки готовності ЦНС, індексу пружності `EUR` та сітки PR зі стрибків і спринтів для вкладки «Стан».
-    - `WorkoutHistoryRow.swift`, `JumpHistoryRow.swift`, `SprintHistoryRow.swift` — рядки історії тренувань, стрибків і спринтів у вкладці «Прогрес».
+    - `WorkoutHistoryRow.swift`, `JumpHistoryRow.swift`, `SprintHistoryRow.swift` — рядки історії тренувань (`Exercise.formattedSetsSummary`), стрибків і спринтів у вкладці «Прогрес».
     - `BackupMenuButton.swift` — компактна кнопка-меню резервного копіювання (експорт JSON/CSV, поширення, імпорт з файлу, відновлення з останньої локальної автокопії та ручне створення локальної автокопії).
   - `Screens/`:
     - `MainTabView.swift` — кореневий 5-вкладковий `TabView` (`AppTab`, початкова вкладка `Стан`), перевірка періодичного автобекапу `AutoBackupService.performBackupIfNeeded`, показ `HealthKitOnboardingSheet` при першому запуску та автосинхронізація антропометрії при переході в `scenePhase == .active`.
@@ -133,6 +134,8 @@
 
 ## 3. Відомі нюанси схеми, UI та технічні деталі
 - **Історичні назви в SwiftData:** `JumpType.contermovementJump` та `Template.execrcises` містять одруківки, але їх не можна змінювати без `SchemaMigrationPlan`, щоб не зламати існуючі бази даних.
+- **По-підходні ваги й повтори в `Exercise` зі збереженням порядку:**
+  - Масиви відношень `@Relationship` у SwiftData зберігаються в Core Data як невпорядковані множини, тоді як атрибути-масиви зберігають точний порядок елементів. Тому індивідуальні підходи збережено в `Exercise` як опціональні атрибути `setWeights: [Double]? = nil` та `setReps: [Int]? = nil` (аналогічно `SprintRecord.splits` і `SprintRecord.splitDistances`), що водночас гарантує 100% безпечну легку міграцію старих записів (перевірено тестом `exerciseLightweightMigrationAddsOptionalSetWeightsAndSetRepsWithoutDataLoss` та запуском на симуляторі).
 - **Protocol-Oriented архітектура стрибків (`Models/Interfaces/`, `Models/Entities/Jumps/`):**
   - Роль базового інтерфейсу виконує `JumpProtocol` (`any JumpProtocol`), роль конкретних реалізацій — легкі структури в `Models/Entities/Jumps/` (`SquatJump`, `CountermovementJump`, `BoxJump`, `DropJump`), а фаза контакту з землею та реактивний індекс підключаються через `GroundContactJump` і `RSIMeasurableJump`.
   - Єдиний реєстр `JumpRegistry` мапить збережений `typeIdentifier` із `JumpRecord` (або історичний `JumpType.rawValue`) у відповідний екземпляр `any JumpProtocol`.
@@ -143,7 +146,6 @@
   - Поля `name: String? = nil`, `heightCm: Double? = nil` і `bodyWeightKg: Double? = nil` оголошені `Optional` зі значенням `= nil` на рівні властивості, тому бази даних попередніх версій проходять легку міграцію без втрати збереженої ваги (підтверджено тестом `athleteProfileLightweightMigrationAddsOptionalNameAndHeightWithoutDataLoss`).
   - Дозволи `HealthKit` запитуються через одноразовий зрозумілий онбординг `HealthKitOnboardingSheet` при першому запуску або за натисканням кнопки підключення/експорту тренування (із захисною перевіркою наявності `NSHealthShareUsageDescription` та `NSHealthUpdateUsageDescription` перед викликом `HKHealthStore.requestAuthorization`). Після надання дозволу зріст і вага підтягуються автоматично при старті й поверненні в додаток (`scenePhase == .active`), а ручне збереження профілю автоматично синхронізує нові значення у Apple Здоров'я. Якщо `HealthKit` недоступний чи відхилений, профіль повністю працює в ручному режимі.
 - **`BackupExportDocument` та акторна ізоляція:** під `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` структура `BackupExportDocument` позначена `nonisolated` (`nonisolated struct BackupExportDocument: FileDocument, Sendable`), щоб методи `init(configuration:)` і `fileWrapper(configuration:)` відповідали вимогам SwiftUI `FileDocument` без попереджень компілятора.
-- **Кнопки та `Stepper` усередині `List`/`Form`:** інтерактивні кнопки в межах одного рядка `List` (зокрема в `DraftExerciseEditorRow`, `AthleteProfileSection`, `BackupMenuButton`) мають явний `.buttonStyle(.bordered)` / `.buttonStyle(.borderedProminent)` / `.buttonStyle(.borderless)`, щоб `List` не перехоплював натискання всією коміркою.
+- **Кнопки та `Stepper` усередині `List`/`Form`:** інтерактивні кнопки в межах одного рядка `List` (зокрема в `DraftExerciseEditorRow`, `ExerciseBuilderSectionContent`, `AthleteProfileSection`, `BackupMenuButton`) мають явний `.buttonStyle(.bordered)` / `.buttonStyle(.borderedProminent)` / `.buttonStyle(.borderless)`, а компактні по-підходні `Stepper`-и використовують `.labelsHidden().fixedSize()`, щоб елементи не накладалися й `List` не перехоплював натискання всією коміркою.
 - **Офлайн-only архітектура та автобекап:** застосунок не містить жодного мережевого коду (`URLSession` / `https` / `CloudKit` відсутні). Усі `ModelConfiguration` використовують `cloudKitDatabase: .none`. Вбудований каталог 53 вправ читається з локального бандл-файлу `App/BuiltInExercises.json`, а бекап працює суто через локальні файли JSON/CSV та автоматичні локальні JSON-копії `AutoBackupService` у `Documents/Backups` (раз на 7 днів, ротація останніх 5 файлів).
-- **Неупорядкованість `@Relationship` у SwiftData:** масиви відношень `Template.execrcises` та `WorkoutRecord.exercises` зберігаються в Core Data як невпорядковані множини, тоді як атрибути-масиви (`SprintRecord.splits`, `SprintRecord.splitDistances`) зберігають порядок.
 - **Тимчасові файли:** `VideoFrameScrubber` очищує тимчасові відеофайли з `temporaryDirectory` при завантаженні нового відео або `resetAll()`, а `BackupMenuButton` зберігає тимчасовий JSON-файл для `ShareLink` у `temporaryDirectory` з перезаписом за поточною датою.
