@@ -3,7 +3,7 @@ import SwiftData
 
 @MainActor
 enum StarterDataSeeder {
-    static let defaultSeedKey = "TrainingTracker.hasSeededStarterRecords.v1"
+    nonisolated static let defaultSeedKey = "TrainingTracker.hasSeededStarterRecords.v1"
 
     /// Одноразово додає базові стартові записи для тренувань, стрибків і спринтів у порожні таблиці локальної БД.
     /// Якщо користувач згодом видалить ці записи, повторно вони не створюватимуться завдяки прапорцю в `UserDefaults`.

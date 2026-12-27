@@ -47,7 +47,7 @@ struct AthleteProfileSection: View {
             HStack {
                 Text("Ім'я")
                 Spacer()
-                TextField("Напр. Петро", text: $nameInput)
+                TextField("Ім'я", text: $nameInput)
                     .multilineTextAlignment(.trailing)
                     .frame(maxWidth: 180)
                     .textFieldStyle(.roundedBorder)
@@ -57,7 +57,7 @@ struct AthleteProfileSection: View {
             HStack {
                 Text("Зріст (см)")
                 Spacer()
-                TextField("Напр. 182.0", text: $heightInput)
+                TextField("Зріст, см", text: $heightInput)
                     .keyboardType(.decimalPad)
                     .multilineTextAlignment(.trailing)
                     .frame(maxWidth: 130)
@@ -68,7 +68,7 @@ struct AthleteProfileSection: View {
             HStack {
                 Text("Вага тіла (кг)")
                 Spacer()
-                TextField("Напр. 75.0", text: $weightInput)
+                TextField("Вага, кг", text: $weightInput)
                     .keyboardType(.decimalPad)
                     .multilineTextAlignment(.trailing)
                     .frame(maxWidth: 130)
@@ -197,6 +197,17 @@ struct AthleteProfileSection: View {
             heightInput = savedHeight.map { String(format: "%.1f", $0) } ?? ""
             weightInput = savedWeight.map { String(format: "%.1f", $0) } ?? ""
             showProfileSavedBanner = true
+
+            if healthKitService.isAutoSyncEnabled && healthKitService.isAvailable {
+                let service = healthKitService
+                Task {
+                    _ = await service.pushProfileMeasurementsToHealthKit(
+                        heightCm: savedHeight,
+                        bodyWeightKg: savedWeight
+                    )
+                }
+            }
+
             savedBannerTask = Task {
                 try? await Task.sleep(for: .seconds(2))
                 guard !Task.isCancelled else { return }

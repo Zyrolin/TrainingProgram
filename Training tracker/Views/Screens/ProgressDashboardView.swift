@@ -4,7 +4,7 @@ import SwiftData
 import SwiftUI
 
 struct ProgressDashboardView: View {
-    @Environment(HealthKitService.self) private var envHealthKitService: HealthKitService?
+    @Environment(\.modelContext) private var modelContext
 
     @Query(sort: \JumpRecord.date, order: .forward) private var jumpRecords: [JumpRecord]
     @Query(sort: \SprintRecord.date, order: .forward) private var sprintRecords: [SprintRecord]
@@ -20,13 +20,13 @@ struct ProgressDashboardView: View {
     @State private var selectedJumpMetric: JumpChartMetric = .height
     @State private var selectedSprintDistance: Double = 30
     @State private var selectedSprintMetric: SprintChartMetric = .time
-    @State private var fallbackHealthKitService = HealthKitService()
 
-    private let summarySprintDistances: [Double] = [10, 30, 60, 100]
+    @State private var selectedHistoryCategory: HistoryCategory = .workouts
+    @State private var selectedHistorySprintDistanceFilter: Double? = nil
 
-    private var activeHealthKitService: HealthKitService {
-        envHealthKitService ?? fallbackHealthKitService
-    }
+    @State private var workoutToEdit: WorkoutRecord?
+    @State private var jumpRecordToEdit: JumpRecord?
+    @State private var sprintToEdit: SprintRecord?
 
     private var availableJumps: [any JumpProtocol] {
         JumpRegistry.allJumps
@@ -97,15 +97,37 @@ struct ProgressDashboardView: View {
         JumpAnalytics.personalRecordsByJumpID(from: jumpRecords)
     }
 
-    private var cnsReadiness: CNSReadinessSummary? {
-        JumpAnalytics.cnsReadiness(from: jumpRecords)
+    private var bestSprintIDByDistance: [Double: UUID] {
+        StatusAnalytics.bestSprintsByDistance(from: sprintRecords).mapValues(\.id)
     }
 
-    private var eurSummary: EURSummary? {
-        JumpAnalytics.eccentricUtilizationRatio(
-            from: jumpRecords,
-            startDate: selectedPeriod.startDate
-        ) ?? JumpAnalytics.eccentricUtilizationRatio(from: jumpRecords)
+    private var workoutsForHistory: [WorkoutRecord] {
+        guard let startDate = selectedPeriod.startDate else { return workouts }
+        return workouts.filter { $0.date >= startDate }
+    }
+
+    private var jumpRecordsForHistory: [JumpRecord] {
+        let reversed = Array(jumpRecords.reversed())
+        guard let startDate = selectedPeriod.startDate else { return reversed }
+        return reversed.filter { $0.date >= startDate }
+    }
+
+    private var uniqueRecordedSprintDistances: [Double] {
+        Array(Set(sprintRecords.map(\.distance))).sorted()
+    }
+
+    private var sprintRecordsForHistory: [SprintRecord] {
+        let reversed = Array(sprintRecords.reversed())
+        let periodFiltered: [SprintRecord]
+        if let startDate = selectedPeriod.startDate {
+            periodFiltered = reversed.filter { $0.date >= startDate }
+        } else {
+            periodFiltered = reversed
+        }
+        guard let distanceFilter = selectedHistorySprintDistanceFilter else {
+            return periodFiltered
+        }
+        return periodFiltered.filter { abs($0.distance - distanceFilter) < 0.01 }
     }
 
     private var workoutsInPeriodCount: Int {
@@ -140,23 +162,14 @@ struct ProgressDashboardView: View {
         NavigationStack {
             List {
                 periodSection
-                personalRecordsSection
                 workoutProgressChartSection
                 jumpProgressChartSection
                 sprintProgressChartSection
-                if let readiness = cnsReadiness {
-                    cnsSummarySection(readiness)
-                }
-                if let eur = eurSummary {
-                    eurSummarySection(eur)
-                }
-                AthleteProfileSection(
-                    profile: currentProfile,
-                    healthKitService: activeHealthKitService
-                )
-                LocalBackupSection(dataSignature: backupDataSignature)
+                historySection
+                backupSection
             }
             .navigationTitle("Прогрес")
+            .profileToolbar()
             .scrollDismissesKeyboard(.interactively)
             .onAppear {
                 syncSelectedExerciseIfNeeded()
@@ -168,6 +181,18 @@ struct ProgressDashboardView: View {
             }
             .onChange(of: availableExerciseNames) { _, _ in
                 syncSelectedExerciseIfNeeded()
+            }
+            .sheet(item: $workoutToEdit) { workout in
+                EditWorkoutView(workout: workout)
+            }
+            .sheet(item: $jumpRecordToEdit) { record in
+                EditJumpRecordView(jumpRecord: record)
+            }
+            .sheet(item: $sprintToEdit) { record in
+                SprintDetailView(
+                    sprintRecord: record,
+                    isPersonalRecord: bestSprintIDByDistance[record.distance] == record.id
+                )
             }
         }
     }
@@ -211,97 +236,6 @@ struct ProgressDashboardView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
         .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private var personalRecordsSection: some View {
-        Section("Особисті рекорди (PR)") {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("Стрибки")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-
-                LazyVGrid(
-                    columns: [
-                        GridItem(.flexible(), spacing: 8),
-                        GridItem(.flexible(), spacing: 8)
-                    ],
-                    spacing: 8
-                ) {
-                    ForEach(availableJumps, id: \.id) { jump in
-                        let record = jumpPRsByID[jump.id]
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(jump.shortName)
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.secondary)
-
-                            if let record {
-                                Text(jump.formattedHeight(for: record))
-                                    .font(.headline.monospacedDigit())
-
-                                if let rsiJump = jump as? any RSIMeasurableJump,
-                                   let rsiValue = rsiJump.rsi(for: record) {
-                                    Text(rsiJump.formattedRSI(rsiValue))
-                                        .font(.caption.weight(.semibold).monospacedDigit())
-                                        .foregroundStyle(.indigo)
-                                }
-
-                                if let bodyWeightKg,
-                                   let watts = jump.peakPowerWatts(heightCm: record.height, bodyWeightKg: bodyWeightKg) {
-                                    Text("\(Int(watts.rounded())) Вт")
-                                        .font(.caption2.monospacedDigit())
-                                        .foregroundStyle(.secondary)
-                                }
-                            } else {
-                                Text("—")
-                                    .font(.headline)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
-                    }
-                }
-
-                Divider()
-
-                Text("Спринти")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-
-                LazyVGrid(
-                    columns: [
-                        GridItem(.flexible(), spacing: 8),
-                        GridItem(.flexible(), spacing: 8)
-                    ],
-                    spacing: 8
-                ) {
-                    ForEach(summarySprintDistances, id: \.self) { distance in
-                        let best = bestSprint(for: distance)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("\(Int(distance)) м")
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.secondary)
-                            if let best {
-                                Text("\(SprintStopwatch.formatTime(best.time)) с")
-                                    .font(.headline.monospacedDigit())
-                                Text(String(format: "%.2f м/с", best.averageSpeedMPS))
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            } else {
-                                Text("—")
-                                    .font(.headline)
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(8)
-                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
-                    }
-                }
-            }
-            .padding(.vertical, 4)
-        }
     }
 
     private var workoutProgressChartSection: some View {
@@ -453,8 +387,6 @@ struct ProgressDashboardView: View {
             }
             .pickerStyle(.segmented)
 
-            // Для всіх стрибків доступні вкладки Висота (см) і Потужність (Вт),
-            // а для тих, у кого можна обчислити RSI (RSIMeasurableJump, напр. DJ), додається нова вкладка RSI.
             Picker("Метрика", selection: $selectedJumpMetric) {
                 ForEach(availableJumpMetrics) { metric in
                     Text(metric.rawValue).tag(metric)
@@ -620,7 +552,7 @@ struct ProgressDashboardView: View {
                     ContentUnavailableView(
                         "Не вказано вагу атлета",
                         systemImage: "scalemass",
-                        description: Text("Збережіть вагу тіла в секції «Профіль атлета та Apple Здоров'я» нижче для розрахунку пікової потужності (Вт).")
+                        description: Text("Вкажіть вагу тіла у профілі (іконка праворуч угорі) для розрахунку пікової потужності (Вт).")
                     )
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 8)
@@ -695,59 +627,198 @@ struct ProgressDashboardView: View {
         }
     }
 
-    private func cnsSummarySection(_ readiness: CNSReadinessSummary) -> some View {
-        Section("Стан ЦНС") {
-            HStack(spacing: 12) {
-                Image(systemName: readiness.level.iconName)
-                    .font(.title2)
-                    .foregroundStyle(readiness.level.color)
+    // MARK: - Історія записів
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(readiness.level.title)
-                        .font(.headline)
-                        .foregroundStyle(readiness.level.color)
-                    Text(readiness.level.recommendation)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+    private var historySection: some View {
+        Section("Історія записів") {
+            Picker("Категорія історії", selection: $selectedHistoryCategory) {
+                ForEach(HistoryCategory.allCases) { category in
+                    Text(category.rawValue).tag(category)
                 }
+            }
+            .pickerStyle(.segmented)
 
-                Spacer()
-
-                Text(String(format: "%+.1f%%", readiness.percentDeviation))
-                    .font(.subheadline.bold().monospacedDigit())
-                    .foregroundStyle(readiness.level.color)
+            switch selectedHistoryCategory {
+            case .workouts:
+                workoutHistoryContent
+            case .jumps:
+                jumpHistoryContent
+            case .sprints:
+                sprintHistoryContent
             }
         }
     }
 
-    private func eurSummarySection(_ eur: EURSummary) -> some View {
-        Section("Індекс пружності EUR (CMJ / SJ)") {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(eur.level.title)
-                        .font(.headline)
-                        .foregroundStyle(eur.level.color)
-                    Spacer()
-                    Text(String(format: "%.2f (%+.1f%%)", eur.ratio, eur.percentGain))
-                        .font(.subheadline.bold().monospacedDigit())
-                        .foregroundStyle(eur.level.color)
+    @ViewBuilder
+    private var workoutHistoryContent: some View {
+        if workoutsForHistory.isEmpty {
+            ContentUnavailableView(
+                "Немає записаних тренувань",
+                systemImage: "dumbbell",
+                description: Text("За обраний період немає силових тренувань.")
+            )
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+        } else {
+            ForEach(workoutsForHistory) { workout in
+                Button {
+                    workoutToEdit = workout
+                } label: {
+                    WorkoutHistoryRow(workout: workout)
                 }
-
-                Text(eur.level.recommendation)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Text(String(format: "Кращий CMJ: %.1f см • Кращий SJ: %.1f см", eur.bestCMJ, eur.bestSJ))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                .buttonStyle(.borderless)
+                .tint(.primary)
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(role: .destructive) {
+                        deleteWorkout(workout)
+                    } label: {
+                        Label("Видалити", systemImage: "trash")
+                    }
+                }
             }
         }
     }
 
-    private func bestSprint(for distance: Double) -> SprintRecord? {
-        sprintRecords
-            .filter { abs($0.distance - distance) < 0.01 }
-            .min { $0.time < $1.time }
+    @ViewBuilder
+    private var jumpHistoryContent: some View {
+        if jumpRecordsForHistory.isEmpty {
+            ContentUnavailableView(
+                "Немає замірів стрибків",
+                systemImage: "figure.cross.training",
+                description: Text("За обраний період немає записаних стрибків.")
+            )
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+        } else {
+            ForEach(jumpRecordsForHistory) { record in
+                let jump = record.jumpDefinition
+                let isPR = jumpPRsByID[jump.id]?.persistentModelID == record.persistentModelID
+
+                Button {
+                    jumpRecordToEdit = record
+                } label: {
+                    JumpHistoryRow(
+                        jumpRecord: record,
+                        isPersonalRecord: isPR,
+                        bodyWeightKg: bodyWeightKg
+                    )
+                }
+                .buttonStyle(.borderless)
+                .tint(.primary)
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(role: .destructive) {
+                        deleteJumpRecord(record)
+                    } label: {
+                        Label("Видалити", systemImage: "trash")
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var sprintHistoryContent: some View {
+        if uniqueRecordedSprintDistances.count > 1 {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    sprintFilterChip(title: "Усі", distance: nil)
+                    ForEach(uniqueRecordedSprintDistances, id: \.self) { distance in
+                        sprintFilterChip(
+                            title: "\(SprintHistoryRow.formatDistance(distance)) м",
+                            distance: distance
+                        )
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+
+        if sprintRecordsForHistory.isEmpty {
+            ContentUnavailableView(
+                "Немає записаних забігів",
+                systemImage: "figure.run",
+                description: Text("За обраний період немає забігів.")
+            )
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+        } else {
+            ForEach(sprintRecordsForHistory) { sprint in
+                Button {
+                    sprintToEdit = sprint
+                } label: {
+                    SprintHistoryRow(
+                        sprint: sprint,
+                        isPersonalRecord: bestSprintIDByDistance[sprint.distance] == sprint.id
+                    )
+                }
+                .buttonStyle(.borderless)
+                .tint(.primary)
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(role: .destructive) {
+                        deleteSprint(sprint)
+                    } label: {
+                        Label("Видалити", systemImage: "trash")
+                    }
+                }
+            }
+        }
+    }
+
+    private func sprintFilterChip(title: String, distance: Double?) -> some View {
+        let isSelected = selectedHistorySprintDistanceFilter == distance
+        return Button {
+            selectedHistorySprintDistanceFilter = distance
+        } label: {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    isSelected ? Color.accentColor : Color(.secondarySystemFill),
+                    in: Capsule()
+                )
+                .foregroundStyle(isSelected ? .white : .primary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Резервна копія (компактна секція в кінці)
+
+    private var backupSection: some View {
+        Section {
+            BackupMenuButton(dataSignature: backupDataSignature)
+        }
+    }
+
+    // MARK: - Видалення записів
+
+    private func deleteWorkout(_ workout: WorkoutRecord) {
+        withAnimation {
+            modelContext.delete(workout)
+            try? modelContext.save()
+        }
+    }
+
+    private func deleteJumpRecord(_ record: JumpRecord) {
+        withAnimation {
+            modelContext.delete(record)
+            try? modelContext.save()
+        }
+    }
+
+    private func deleteSprint(_ sprint: SprintRecord) {
+        withAnimation {
+            let deletedDistance = sprint.distance
+            let deletedID = sprint.id
+            modelContext.delete(sprint)
+            try? modelContext.save()
+
+            if let filter = selectedHistorySprintDistanceFilter,
+               abs(filter - deletedDistance) < 0.01,
+               !sprintRecords.contains(where: { abs($0.distance - filter) < 0.01 && $0.id != deletedID }) {
+                selectedHistorySprintDistanceFilter = nil
+            }
+        }
     }
 }
 

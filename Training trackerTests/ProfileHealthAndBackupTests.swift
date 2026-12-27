@@ -323,6 +323,146 @@ struct ProfileHealthAndBackupTests {
         #expect(mockStore.savedWorkoutNames.count == 2)
     }
 
+    // MARK: - Навігація (5 вкладок), головний екран «Стан» та автобекап (Етап 5.2)
+
+    @Test func appTabDefinesFiveTabsStartingWithStatus() {
+        #expect(AppTab.allCases == [.status, .workouts, .jumps, .sprints, .progress])
+        #expect(AppTab.initial == .status)
+        #expect(AppTab.allCases.map(\.title) == ["Стан", "Тренування", "Стрибки", "Спринти", "Прогрес"])
+        #expect(HistoryCategory.allCases.map(\.rawValue) == ["Тренування", "Стрибки", "Спринти"])
+    }
+
+    @Test func statusAnalyticsComputesRecentActivityAndSprintPersonalRecords() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = Date(timeIntervalSince1970: 1_700_000_000)
+
+        let emptySummary = StatusAnalytics.activitySummary(
+            workouts: [],
+            jumps: [],
+            sprints: [],
+            now: now,
+            calendar: calendar
+        )
+        #expect(emptySummary.lastActivityDate == nil)
+        #expect(emptySummary.totalEntriesInWindow == 0)
+        #expect(emptySummary.lastActivityDescription(now: now, calendar: calendar) == "Ще немає записів")
+
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: now)!
+        let fourDaysAgo = calendar.date(byAdding: .day, value: -4, to: now)!
+        let tenDaysAgo = calendar.date(byAdding: .day, value: -10, to: now)!
+
+        let workouts = [
+            WorkoutRecord(exercises: [], date: tenDaysAgo, name: "Старе"),
+            WorkoutRecord(exercises: [], date: fourDaysAgo, name: "Тижневе")
+        ]
+        let jumps = [
+            JumpRecord(date: yesterday, height: 52.0, jump: CountermovementJump())
+        ]
+        let sprints = [
+            SprintRecord(date: fourDaysAgo, distance: 30, time: 4.25),
+            SprintRecord(date: yesterday, distance: 30, time: 4.12),
+            SprintRecord(date: tenDaysAgo, distance: 20, time: 3.01)
+        ]
+
+        let summary = StatusAnalytics.activitySummary(
+            workouts: workouts,
+            jumps: jumps,
+            sprints: sprints,
+            now: now,
+            windowDays: 7,
+            calendar: calendar
+        )
+        #expect(summary.workoutsInWindow == 1)
+        #expect(summary.jumpsInWindow == 1)
+        #expect(summary.sprintsInWindow == 2)
+        #expect(summary.totalEntriesInWindow == 4)
+        #expect(summary.daysSinceLastActivity(now: now, calendar: calendar) == 1)
+        #expect(summary.lastActivityDescription(now: now, calendar: calendar) == "Вчора")
+
+        let bestSprints = StatusAnalytics.bestSprintsByDistance(from: sprints)
+        #expect(bestSprints[30]?.time == 4.12)
+        #expect(bestSprints[20]?.time == 3.01)
+
+        let prDistances = StatusAnalytics.personalRecordDistances(for: bestSprints)
+        #expect(prDistances == [10, 20, 30, 60, 100])
+    }
+
+    @Test func autoBackupServiceSchedulesWeeklyBackupRotatesFilesAndRestoresOffline() throws {
+        let sourceContainer = try makeInMemoryContainer()
+        let sourceContext = sourceContainer.mainContext
+
+        sourceContext.insert(AthleteProfile(name: "Петро", heightCm: 182.0, bodyWeightKg: 77.5))
+        sourceContext.insert(WorkoutRecord(
+            exercises: [Exercise(exerciseName: "Присідання зі штангою на спині", weight: 105, sets: 4, reps: 5)],
+            name: "Автобекап силове"
+        ))
+        try sourceContext.save()
+
+        let suiteName = "AutoBackupServiceTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let tempBackupDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("AutoBackupTests-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempBackupDir) }
+
+        let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
+
+        // 1. Перший запуск — копії ще немає, вона має створитись
+        #expect(AutoBackupService.isBackupDue(now: baseDate, defaults: defaults) == true)
+        let firstBackupURL = try #require(
+            AutoBackupService.performBackupIfNeeded(
+                in: sourceContext,
+                now: baseDate,
+                defaults: defaults,
+                directory: tempBackupDir,
+                maxFiles: 3
+            )
+        )
+        #expect(FileManager.default.fileExists(atPath: firstBackupURL.path))
+        #expect(AutoBackupService.lastBackupDate(defaults: defaults) == baseDate)
+
+        // 2. Через 3 дні (< 7 днів) повторна автокопія не створюється
+        let threeDaysLater = baseDate.addingTimeInterval(3 * 24 * 60 * 60)
+        #expect(AutoBackupService.isBackupDue(now: threeDaysLater, defaults: defaults) == false)
+        let skippedURL = AutoBackupService.performBackupIfNeeded(
+            in: sourceContext,
+            now: threeDaysLater,
+            defaults: defaults,
+            directory: tempBackupDir,
+            maxFiles: 3
+        )
+        #expect(skippedURL == nil)
+
+        // 3. Ротація залишає лише останні maxFiles (3) файлів
+        for weekIndex in 1...4 {
+            let futureDate = baseDate.addingTimeInterval(Double(weekIndex) * 7 * 24 * 60 * 60)
+            let createdURL = AutoBackupService.performBackupIfNeeded(
+                in: sourceContext,
+                now: futureDate,
+                defaults: defaults,
+                directory: tempBackupDir,
+                maxFiles: 3
+            )
+            #expect(createdURL != nil)
+        }
+
+        let remainingBackups = AutoBackupService.existingBackups(in: tempBackupDir)
+        #expect(remainingBackups.count == 3)
+        #expect(!remainingBackups.contains(firstBackupURL))
+
+        // 4. Найновіша автокопія повністю відновлюється офлайн через LocalBackupService
+        let latestAutoBackupData = try Data(contentsOf: try #require(remainingBackups.first))
+        let restoredContainer = try makeInMemoryContainer()
+        let restoredSummary = try LocalBackupService.importData(
+            latestAutoBackupData,
+            into: restoredContainer.mainContext
+        )
+        #expect(restoredSummary.profileUpdated == true)
+        #expect(restoredSummary.workoutsImported == 1)
+    }
+
     // MARK: - Локальне резервне копіювання (JSON та CSV round-trip + дедуплікація)
 
     @Test func localBackupJSONAndCSVRoundTripPreservesAllEntitiesCustomExercisesAndSkipsDuplicates() throws {
@@ -430,7 +570,7 @@ struct ProfileHealthAndBackupTests {
         #expect(restoredSprint.startType == .blocks)
     }
 
-    // MARK: - Наскрізна регресійна офлайн-перевірка всіх 4 модулів (Етап 4)
+    // MARK: - Наскрізна регресійна офлайн-перевірка всіх модулів (Етап 4–5)
 
     @Test func endToEndOfflineRegressionCoversAllFourTabsProfileHealthKitAndBackup() async throws {
         let container = try makeInMemoryContainer()

@@ -5,7 +5,6 @@ import SwiftUI
 struct AddJumpRecordView: View {
     @Environment(\.modelContext) private var modelContext
 
-    @Query(sort: \JumpRecord.date, order: .reverse) var jumpRecords: [JumpRecord]
     @Query private var profiles: [AthleteProfile]
 
     @State private var measurementMode: JumpMeasurementMode = .manual
@@ -19,12 +18,7 @@ struct AddJumpRecordView: View {
     @State private var flightStopwatch = SprintStopwatch()
     @State private var videoAnalyzer = JumpVideoAnalyzer()
 
-    @State private var jumpRecordToEdit: JumpRecord?
-    @State private var showWeightSheet = false
-    @State private var weightInput: String = ""
-    @State private var showWeightSheetError = false
-    @FocusState private var isWeightSheetFieldFocused: Bool
-
+    @State private var lastSavedJump: JumpRecord?
     @State private var showError = false
     @State private var errorMessage = ""
 
@@ -36,24 +30,8 @@ struct AddJumpRecordView: View {
         JumpRegistry.jump(forID: selectedJumpID)
     }
 
-    private var currentProfile: AthleteProfile? {
-        profiles.first
-    }
-
     private var bodyWeightKg: Double? {
-        currentProfile?.bodyWeightKg
-    }
-
-    private var personalRecordsByJumpID: [String: JumpRecord] {
-        JumpAnalytics.personalRecordsByJumpID(from: jumpRecords)
-    }
-
-    private var cnsReadiness: CNSReadinessSummary? {
-        JumpAnalytics.cnsReadiness(from: jumpRecords)
-    }
-
-    private var eurSummary: EURSummary? {
-        JumpAnalytics.eccentricUtilizationRatio(from: jumpRecords)
+        profiles.first?.bodyWeightKg
     }
 
     private var parsedFlightTimeInput: Double? {
@@ -78,25 +56,14 @@ struct AddJumpRecordView: View {
     var body: some View {
         NavigationStack {
             List {
-                analyticsSection
                 measurementSection
-                historySection
-            }
-            .navigationTitle("Стрибки")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        weightInput = bodyWeightKg.map { String(format: "%.1f", $0) } ?? ""
-                        showWeightSheet = true
-                    } label: {
-                        if let weight = bodyWeightKg, weight > 0 {
-                            Label("\(weight, specifier: "%.0f") кг", systemImage: "scalemass")
-                        } else {
-                            Label("Вага", systemImage: "scalemass")
-                        }
-                    }
+                if let saved = lastSavedJump {
+                    lastSavedSection(saved)
                 }
             }
+            .navigationTitle("Стрибки")
+            .profileToolbar()
+            .scrollDismissesKeyboard(.interactively)
             .onChange(of: measurementMode) { _, _ in
                 if flightStopwatch.isRunning {
                     flightStopwatch.reset()
@@ -112,158 +79,10 @@ struct AddJumpRecordView: View {
                     measurementMode = fallbackMode
                 }
             }
-            .sheet(item: $jumpRecordToEdit) { record in
-                EditJumpRecordView(jumpRecord: record)
-            }
-            .sheet(isPresented: $showWeightSheet) {
-                weightEditorSheet
-            }
             .alert("Помилка", isPresented: $showError) {
                 Button("Зрозуміло", role: .cancel) {}
             } message: {
                 Text(errorMessage)
-            }
-        }
-    }
-
-    private var analyticsSection: some View {
-        Section("Аналітика та PR") {
-            if let readiness = cnsReadiness {
-                HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: readiness.level.iconName)
-                        .font(.title2)
-                        .foregroundStyle(readiness.level.color)
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("Готовність ЦНС (CMJ)")
-                                .font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Text(String(format: "%+.1f%%", readiness.percentDeviation))
-                                .font(.subheadline.bold().monospacedDigit())
-                                .foregroundStyle(readiness.level.color)
-                        }
-
-                        Text(readiness.level.title)
-                            .font(.headline)
-                            .foregroundStyle(readiness.level.color)
-
-                        Text(readiness.level.recommendation)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                        Text(
-                            String(
-                                format: "Останній: %.1f см • Середній (%d дн.): %.1f см",
-                                readiness.latestCMJ,
-                                readiness.windowDays,
-                                readiness.baselineAverage
-                            )
-                        )
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    }
-                }
-                .padding(.vertical, 4)
-            } else {
-                HStack(spacing: 10) {
-                    Image(systemName: "waveform.path.ecg")
-                        .foregroundStyle(.secondary)
-                    Text("Додайте щонайменше 2 заміри CMJ, щоб відстежувати готовність та втому ЦНС.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 2)
-            }
-
-            if let eur = eurSummary {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
-                        Label("Індекс пружності EUR (CMJ / SJ)", systemImage: "spring")
-                            .font(.subheadline.weight(.semibold))
-                        Spacer()
-                        Text(String(format: "%.2f (%+.1f%%)", eur.ratio, eur.percentGain))
-                            .font(.subheadline.bold().monospacedDigit())
-                            .foregroundStyle(eur.level.color)
-                    }
-
-                    Text(eur.level.title)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(eur.level.color)
-
-                    Text(eur.level.recommendation)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Text(String(format: "Кращий CMJ: %.1f см • Кращий SJ: %.1f см", eur.bestCMJ, eur.bestSJ))
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(.vertical, 4)
-            }
-
-            LazyVGrid(
-                columns: [
-                    GridItem(.flexible(), spacing: 8),
-                    GridItem(.flexible(), spacing: 8)
-                ],
-                spacing: 8
-            ) {
-                ForEach(availableJumps, id: \.id) { jump in
-                    let pr = personalRecordsByJumpID[jump.id]
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(jump.shortName)
-                                .font(.caption.weight(.bold))
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            if pr != nil {
-                                Text("PR")
-                                    .font(.caption2.weight(.bold))
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1)
-                                    .background(Color.yellow.opacity(0.25), in: Capsule())
-                            }
-                        }
-
-                        if let pr {
-                            Text(jump.formattedHeight(for: pr))
-                                .font(.headline.monospacedDigit())
-
-                            if let rsiJump = jump as? any RSIMeasurableJump,
-                               let rsiValue = rsiJump.rsi(for: pr) {
-                                Text(rsiJump.formattedRSI(rsiValue))
-                                    .font(.caption.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(.indigo)
-                            }
-
-                            if let bodyWeightKg,
-                               let watts = jump.peakPowerWatts(heightCm: pr.height, bodyWeightKg: bodyWeightKg) {
-                                Text("\(Int(watts.rounded())) Вт")
-                                    .font(.caption2.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                        } else {
-                            Text("—")
-                                .font(.headline)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 10))
-                }
-            }
-            .padding(.vertical, 4)
-
-            if bodyWeightKg == nil {
-                Button {
-                    weightInput = ""
-                    showWeightSheet = true
-                } label: {
-                    Label("Вказати вагу атлета для розрахунку потужності (Вт)", systemImage: "scalemass")
-                        .font(.caption)
-                }
             }
         }
     }
@@ -312,6 +131,49 @@ struct AddJumpRecordView: View {
 
             TextField("Нотатка (необов'язково)", text: $notesInput)
                 .textFieldStyle(.roundedBorder)
+        }
+    }
+
+    private func lastSavedSection(_ jumpRecord: JumpRecord) -> some View {
+        let jump = jumpRecord.jumpDefinition
+        return Section("Збережений замір") {
+            HStack(alignment: .top) {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(jump.title) — \(jump.formattedHeight(for: jumpRecord))")
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                        HStack(spacing: 10) {
+                            if let rsiJump = jump as? any RSIMeasurableJump,
+                               let rsiValue = rsiJump.rsi(for: jumpRecord) {
+                                Text(rsiJump.formattedRSI(rsiValue))
+                                    .foregroundStyle(.indigo)
+                            }
+                            if let bodyWeightKg,
+                               let watts = jump.peakPowerWatts(heightCm: jumpRecord.height, bodyWeightKg: bodyWeightKg) {
+                                Text("\(Int(watts.rounded())) Вт")
+                            }
+                        }
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    }
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                }
+
+                Spacer()
+
+                Button {
+                    withAnimation {
+                        lastSavedJump = nil
+                    }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Приховати збережений замір")
+            }
         }
     }
 
@@ -383,7 +245,7 @@ struct AddJumpRecordView: View {
             }
         }
 
-        TextField("Час польоту (с, напр. 0.54)", text: $flightTimeInput)
+        TextField("Час польоту, с", text: $flightTimeInput)
             .keyboardType(.decimalPad)
             .textFieldStyle(.roundedBorder)
 
@@ -430,138 +292,6 @@ struct AddJumpRecordView: View {
         .disabled(previewFlightHeightCm == nil || flightStopwatch.isRunning)
     }
 
-    private var historySection: some View {
-        Section("Історія замірів") {
-            if jumpRecords.isEmpty {
-                ContentUnavailableView(
-                    "Поки немає замірів",
-                    systemImage: "figure.cross.training",
-                    description: Text("Оберіть режим вище та збережіть перший стрибок.")
-                )
-                .frame(maxWidth: .infinity)
-            } else {
-                ForEach(jumpRecords) { jumpRecord in
-                    let jump = jumpRecord.jumpDefinition
-                    let isPR = personalRecordsByJumpID[jump.id]?.persistentModelID == jumpRecord.persistentModelID
-
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text(jumpRecord.date, format: .dateTime.day().month().year())
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            if isPR {
-                                Text("PR")
-                                    .font(.caption2.bold())
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Color.yellow.opacity(0.28), in: Capsule())
-                            }
-                        }
-
-                        HStack(spacing: 8) {
-                            Text(jump.title)
-                                .font(.subheadline.weight(.medium))
-                            Spacer()
-
-                            if let rsiJump = jump as? any RSIMeasurableJump,
-                               let rsiValue = rsiJump.rsi(for: jumpRecord) {
-                                Text(rsiJump.formattedRSI(rsiValue))
-                                    .font(.caption.weight(.semibold).monospacedDigit())
-                                    .foregroundStyle(.indigo)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Color.indigo.opacity(0.12), in: Capsule())
-                            }
-
-                            Text(jump.formattedHeight(for: jumpRecord))
-                                .font(.headline.monospacedDigit())
-                        }
-
-                        HStack(spacing: 12) {
-                            if let flight = jumpRecord.flightTime {
-                                Text(String(format: "Політ: %.3f с", flight))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                            if jump is any GroundContactJump, let contact = jumpRecord.contactTime {
-                                Text(String(format: "Контакт: %.3f с", contact))
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                            if let bodyWeightKg,
-                               let watts = jump.peakPowerWatts(heightCm: jumpRecord.height, bodyWeightKg: bodyWeightKg) {
-                                Text("\(Int(watts.rounded())) Вт")
-                                    .font(.caption.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                            }
-                        }
-
-                        if let notes = jumpRecord.notes, !notes.isEmpty {
-                            Text(notes)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.vertical, 2)
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        jumpRecordToEdit = jumpRecord
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button(role: .destructive) {
-                            deleteJumpRecord(jumpRecord)
-                        } label: {
-                            Label("Видалити", systemImage: "trash")
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private var weightEditorSheet: some View {
-        NavigationStack {
-            Form {
-                Section("Параметри атлета") {
-                    HStack {
-                        Text("Вага тіла (кг)")
-                        Spacer()
-                        TextField("Напр. 75.5", text: $weightInput)
-                            .keyboardType(.decimalPad)
-                            .multilineTextAlignment(.trailing)
-                            .frame(maxWidth: 120)
-                            .focused($isWeightSheetFieldFocused)
-                    }
-
-                    Text("Використовується для оцінки пікової потужності стрибка за формулою Sayers.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("Вага атлета")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Скасувати") {
-                        isWeightSheetFieldFocused = false
-                        showWeightSheet = false
-                    }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Зберегти") {
-                        saveBodyWeight()
-                    }
-                }
-            }
-            .alert("Помилка", isPresented: $showWeightSheetError) {
-                Button("Зрозуміло", role: .cancel) {}
-            } message: {
-                Text("Введіть коректну вагу в кілограмах.")
-            }
-        }
-    }
-
     private func saveManualJumpRecord() {
         guard let height = SprintStopwatch.parseDecimal(heightInput), height > 0 else {
             errorMessage = "Введіть коректну висоту стрибка."
@@ -587,6 +317,8 @@ struct AddJumpRecordView: View {
 
     @discardableResult
     private func saveJumpRecord(height: Double, flightTime: Double?) -> Bool {
+        AthleteProfile.dismissKeyboard()
+
         let jump = selectedJump
         let parsedContact: Double?
 
@@ -620,32 +352,13 @@ struct AddJumpRecordView: View {
         modelContext.insert(jumpRecord)
         try? modelContext.save()
 
+        withAnimation {
+            lastSavedJump = jumpRecord
+        }
+
         contactTimeInput = ""
         notesInput = ""
         return true
-    }
-
-    private func saveBodyWeight() {
-        isWeightSheetFieldFocused = false
-        switch AthleteProfile.saveBodyWeight(
-            from: weightInput,
-            existingProfile: currentProfile,
-            in: modelContext
-        ) {
-        case .saved:
-            showWeightSheet = false
-        case .invalidInput:
-            Task { @MainActor in
-                showWeightSheetError = true
-            }
-        }
-    }
-
-    private func deleteJumpRecord(_ jumpRecord: JumpRecord) {
-        withAnimation {
-            modelContext.delete(jumpRecord)
-            try? modelContext.save()
-        }
     }
 }
 

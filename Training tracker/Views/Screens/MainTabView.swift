@@ -6,30 +6,24 @@ struct MainTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Query private var profiles: [AthleteProfile]
 
+    @State private var selectedTab: AppTab = AppTab.initial
     @State private var healthKitService = HealthKitService()
     @State private var showHealthKitOnboarding = false
 
     var body: some View {
-        TabView {
-            AddWorkoutView()
-                .tabItem {
-                    Label("Тренування", systemImage: "plus.circle.fill")
-                }
-            AddJumpRecordView()
-                .tabItem {
-                    Label("Стрибки", systemImage: "figure.cross.training")
-                }
-            SprintView()
-                .tabItem {
-                    Label("Спринти", systemImage: "figure.run")
-                }
-            ProgressDashboardView()
-                .tabItem {
-                    Label("Прогрес", systemImage: "chart.line.uptrend.xyaxis")
-                }
+        TabView(selection: $selectedTab) {
+            ForEach(AppTab.allCases) { tab in
+                tabContent(for: tab)
+                    .tabItem {
+                        Label(tab.title, systemImage: tab.systemImage)
+                    }
+                    .tag(tab)
+            }
         }
         .environment(healthKitService)
         .task {
+            AutoBackupService.performBackupIfNeeded(in: modelContext)
+
             if healthKitService.shouldPresentOnboarding {
                 showHealthKitOnboarding = true
             } else if healthKitService.isAutoSyncEnabled {
@@ -37,8 +31,10 @@ struct MainTabView: View {
             }
         }
         .onChange(of: scenePhase) { _, newPhase in
-            guard newPhase == .active,
-                  healthKitService.isAutoSyncEnabled,
+            guard newPhase == .active else { return }
+            AutoBackupService.performBackupIfNeeded(in: modelContext)
+
+            guard healthKitService.isAutoSyncEnabled,
                   !showHealthKitOnboarding else {
                 return
             }
@@ -69,6 +65,22 @@ struct MainTabView: View {
                 }
             )
             .presentationDetents([.medium, .large])
+        }
+    }
+
+    @ViewBuilder
+    private func tabContent(for tab: AppTab) -> some View {
+        switch tab {
+        case .status:
+            StatusView()
+        case .workouts:
+            AddWorkoutView()
+        case .jumps:
+            AddJumpRecordView()
+        case .sprints:
+            SprintView()
+        case .progress:
+            ProgressDashboardView()
         }
     }
 }

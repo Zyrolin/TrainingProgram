@@ -13,7 +13,6 @@ struct AddWorkoutView: View {
     @State private var selectedTemplate: Template?
     @State private var showAddTemplate = false
     @State private var templateToEdit: Template?
-    @State private var workoutToEdit: WorkoutRecord?
 
     @State private var customWorkoutName: String = ""
     @State private var draftExercises: [WorkoutDraftExercise] = []
@@ -56,9 +55,9 @@ struct AddWorkoutView: View {
                 if let completedWorkout = activeCompletedWorkout {
                     completedWorkoutSection(completedWorkout)
                 }
-                historySection
             }
             .navigationTitle("Тренування")
+            .profileToolbar()
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: selectedTemplate) { _, newTemplate in
                 applySelectedTemplate(newTemplate)
@@ -78,9 +77,6 @@ struct AddWorkoutView: View {
                         selectedTemplate = nil
                     }
                 }
-            }
-            .sheet(item: $workoutToEdit) { workout in
-                EditWorkoutView(workout: workout)
             }
             .alert("Помилка", isPresented: $showError) {
                 Button("Зрозуміло", role: .cancel) {}
@@ -289,76 +285,6 @@ struct AddWorkoutView: View {
         }
     }
 
-    private var historySection: some View {
-        Section("Історія тренувань") {
-            if workouts.isEmpty {
-                ContentUnavailableView(
-                    "Немає записаних тренувань",
-                    systemImage: "dumbbell",
-                    description: Text("Додайте вправи або оберіть шаблон вище, щоб зберегти перше тренування.")
-                )
-                .frame(maxWidth: .infinity)
-            } else {
-                ForEach(workouts) { workout in
-                    Button {
-                        workoutToEdit = workout
-                    } label: {
-                        workoutRow(workout)
-                    }
-                    .buttonStyle(.borderless)
-                    .tint(.primary)
-                }
-                .onDelete(perform: deleteWorkouts)
-            }
-        }
-    }
-
-    private func workoutRow(_ workout: WorkoutRecord) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(workout.name)
-                    .font(.headline)
-                    .foregroundStyle(.primary)
-
-                Spacer()
-
-                if workout.totalWeight > 0 {
-                    Text("\(Int(workout.totalWeight.rounded())) кг")
-                        .font(.caption.bold().monospacedDigit())
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.green.opacity(0.15), in: Capsule())
-                        .foregroundStyle(.green)
-                }
-
-                Text(workout.date, format: .dateTime.day().month().year())
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            if workout.exercises.isEmpty {
-                Text("Без вправ")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else {
-                ForEach(workout.exercises) { exercise in
-                    HStack {
-                        Text(exercise.exerciseName)
-                            .font(.subheadline)
-                            .foregroundStyle(.primary)
-                        Spacer()
-                        Text("\(exercise.weight, specifier: "%.1f") кг | \(exercise.sets)×\(exercise.reps)")
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }
-        .padding(.vertical, 4)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .contentShape(Rectangle())
-    }
-
     // MARK: - Логіка
 
     private func applySelectedTemplate(_ template: Template?) {
@@ -450,15 +376,6 @@ struct AddWorkoutView: View {
         } else {
             customWorkoutName = ""
             draftExercises = []
-        }
-    }
-
-    private func deleteWorkouts(offsets: IndexSet) {
-        withAnimation {
-            for index in offsets {
-                modelContext.delete(workouts[index])
-            }
-            try? modelContext.save()
         }
     }
 

@@ -19,39 +19,14 @@ struct SprintView: View {
     @State private var runNotes: String = ""
     @State private var splitDistancesInput: String = ""
 
-    @State private var selectedDistanceFilter: Double? = nil
     @State private var showManualEntry = false
-    @State private var sprintToEdit: SprintRecord?
+    @State private var lastSavedSprint: SprintRecord?
 
     @State private var showAlert = false
     @State private var alertMessage = ""
 
     private var activeDistance: Double? {
         selectedPresetDistance ?? SprintStopwatch.parseDecimal(customDistanceInput)
-    }
-
-    private var uniqueDistances: [Double] {
-        Array(Set(sprints.map(\.distance))).sorted()
-    }
-
-    private var filteredSprints: [SprintRecord] {
-        guard let selectedDistanceFilter else { return sprints }
-        return sprints.filter { $0.distance == selectedDistanceFilter }
-    }
-
-    /// Карта найкращих результатів (PR) для кожної дистанції
-    private var bestRecordIDByDistance: [Double: UUID] {
-        var result: [Double: SprintRecord] = [:]
-        for sprint in sprints where sprint.time > 0 {
-            if let currentBest = result[sprint.distance] {
-                if sprint.time < currentBest.time {
-                    result[sprint.distance] = sprint
-                }
-            } else {
-                result[sprint.distance] = sprint
-            }
-        }
-        return result.mapValues(\.id)
     }
 
     private var currentDistancePR: SprintRecord? {
@@ -90,7 +65,9 @@ struct SprintView: View {
                 if measurementMode == .stopwatch && !stopwatch.splits.isEmpty {
                     liveSplitsSection
                 }
-                historySection
+                if let savedSprint = lastSavedSprint {
+                    lastSavedSprintSection(savedSprint)
+                }
             }
             .navigationTitle("Спринти")
             .toolbar {
@@ -103,17 +80,13 @@ struct SprintView: View {
                     .disabled(stopwatch.isRunning || audioStarter.isRunning)
                 }
             }
+            .profileToolbar()
+            .scrollDismissesKeyboard(.interactively)
             .sheet(isPresented: $showManualEntry) {
                 ManualSprintView(
                     initialDistance: activeDistance,
                     initialStartType: startType,
                     initialSurface: surface
-                )
-            }
-            .sheet(item: $sprintToEdit) { record in
-                SprintDetailView(
-                    sprintRecord: record,
-                    isPersonalRecord: bestRecordIDByDistance[record.distance] == record.id
                 )
             }
             .alert("Увага", isPresented: $showAlert) {
@@ -377,7 +350,7 @@ struct SprintView: View {
                 VStack(spacing: 10) {
                     if !stopwatch.splits.isEmpty {
                         TextField(
-                            "Відмітки сплітів у м через пробіл, напр. 10 20 (опц.)",
+                            "Відмітки сплітів у м через пробіл (опц.)",
                             text: $splitDistancesInput
                         )
                         .textFieldStyle(.roundedBorder)
@@ -461,144 +434,36 @@ struct SprintView: View {
         }
     }
 
-    // MARK: - Історія забігів
-
-    private var historySection: some View {
-        Section {
-            if sprints.isEmpty {
-                ContentUnavailableView(
-                    "Немає записаних забігів",
-                    systemImage: "figure.run",
-                    description: Text("Запустіть секундомір, проаналізуйте відео або додайте результат вручну.")
-                )
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-            } else {
-                if uniqueDistances.count > 1 {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            filterChip(title: "Усі", distance: nil)
-                            ForEach(uniqueDistances, id: \.self) { distance in
-                                filterChip(
-                                    title: "\(Self.formatDistance(distance)) м",
-                                    distance: distance
-                                )
-                            }
-                        }
-                        .padding(.vertical, 2)
+    private func lastSavedSprintSection(_ sprint: SprintRecord) -> some View {
+        Section("Збережений забіг") {
+            HStack(alignment: .top) {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(SprintHistoryRow.formatDistance(sprint.distance)) м — \(SprintStopwatch.formatTime(sprint.time)) с")
+                            .font(.subheadline.weight(.semibold).monospacedDigit())
+                        Text(String(format: "%.2f м/с • %.1f км/год", sprint.averageSpeedMPS, sprint.averageSpeedKMH))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
                     }
-                }
-
-                ForEach(filteredSprints) { sprint in
-                    Button {
-                        sprintToEdit = sprint
-                    } label: {
-                        sprintRow(sprint)
-                    }
-                    .buttonStyle(.plain)
-                }
-                .onDelete(perform: deleteSprints)
-            }
-        } header: {
-            Text("Історія забігів")
-        }
-    }
-
-    private func filterChip(title: String, distance: Double?) -> some View {
-        let isSelected = selectedDistanceFilter == distance
-        return Button {
-            selectedDistanceFilter = distance
-        } label: {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(
-                    isSelected ? Color.accentColor : Color(.secondarySystemFill),
-                    in: Capsule()
-                )
-                .foregroundStyle(isSelected ? .white : .primary)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private func sprintRow(_ sprint: SprintRecord) -> some View {
-        let isPR = bestRecordIDByDistance[sprint.distance] == sprint.id
-        let segments = SprintAnalytics.buildSegments(for: sprint)
-        let peak = segments.count > 1 ? SprintAnalytics.peakSegment(in: segments) : nil
-
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center) {
-                Text("\(Self.formatDistance(sprint.distance)) м")
-                    .font(.headline)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.blue.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
-                    .foregroundStyle(.blue)
-
-                if isPR {
-                    Label("PR", systemImage: "trophy.fill")
-                        .font(.caption.bold())
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(Color.orange.opacity(0.18), in: Capsule())
-                        .foregroundStyle(.orange)
+                } icon: {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
                 }
 
                 Spacer()
 
-                Text("\(SprintStopwatch.formatTime(sprint.time)) с")
-                    .font(.title3.bold().monospacedDigit())
-            }
-
-            HStack {
-                Text(
-                    String(
-                        format: "%.2f м/с • %.1f км/год",
-                        sprint.averageSpeedMPS,
-                        sprint.averageSpeedKMH
-                    )
-                )
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.primary)
-
-                Spacer()
-
-                Text(sprint.date.formatted(date: .abbreviated, time: .shortened))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-            HStack(spacing: 8) {
-                Text(sprint.startType.rawValue)
-                Text("•")
-                Text(sprint.surface.rawValue)
-                if let peak {
-                    Text("•")
-                    Text(String(format: "Пік: %.2f м/с (%@)", peak.speedMPS, peak.rangeTitle))
-                        .foregroundStyle(.orange)
+                Button {
+                    withAnimation {
+                        lastSavedSprint = nil
+                    }
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
                 }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
-
-            if !sprint.splits.isEmpty {
-                let splitsText = sprint.splits
-                    .map { SprintStopwatch.formatTime($0) }
-                    .joined(separator: " • ")
-                Text("Спліти: \(splitsText)")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.indigo)
-            }
-
-            if let notes = sprint.notes, !notes.isEmpty {
-                Text(notes)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Приховати збережений забіг")
             }
         }
-        .padding(.vertical, 4)
     }
 
     // MARK: - Допоміжні методи
@@ -638,6 +503,8 @@ struct SprintView: View {
 
     @discardableResult
     private func saveSprintRun(elapsed: Double, splits: [Double]) -> Bool {
+        AthleteProfile.dismissKeyboard()
+
         guard let distance = activeDistance, distance > 0 else {
             alertMessage = "Вкажіть коректну дистанцію більше 0 м."
             showAlert = true
@@ -657,7 +524,7 @@ struct SprintView: View {
                 expectedCount: splits.count,
                 totalDistance: distance
             ) else {
-                alertMessage = "Вкажіть \(splits.count) зростаючі відмітки дистанції (менші за \(Self.formatDistance(distance)) м) або залиште поле порожнім для рівного поділу."
+                alertMessage = "Вкажіть \(splits.count) зростаючі відмітки дистанції (менші за \(SprintHistoryRow.formatDistance(distance)) м) або залиште поле порожнім для рівного поділу."
                 showAlert = true
                 return false
             }
@@ -678,31 +545,13 @@ struct SprintView: View {
         modelContext.insert(record)
         try? modelContext.save()
 
+        withAnimation {
+            lastSavedSprint = record
+        }
+
         runNotes = ""
         splitDistancesInput = ""
         return true
-    }
-
-    private func deleteSprints(offsets: IndexSet) {
-        let itemsToDelete = offsets.map { filteredSprints[$0] }
-        for item in itemsToDelete {
-            modelContext.delete(item)
-        }
-        try? modelContext.save()
-
-        if let filter = selectedDistanceFilter,
-           !sprints.contains(where: { sprint in
-               sprint.distance == filter && !itemsToDelete.contains(where: { $0.id == sprint.id })
-           }) {
-            selectedDistanceFilter = nil
-        }
-    }
-
-    private static func formatDistance(_ value: Double) -> String {
-        if value.truncatingRemainder(dividingBy: 1) == 0 {
-            return String(Int(value))
-        }
-        return String(format: "%.1f", value)
     }
 }
 
