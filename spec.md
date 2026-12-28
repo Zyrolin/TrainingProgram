@@ -1,66 +1,74 @@
-# Специфікація проєкту: Training tracker
+# Project Specification: TrainingApp (Training tracker)
 
-## 1. Мета та позиціонування
-**Training tracker** — особистий офлайн-трекер для власних тренувань на iOS (без акаунтів, авторизації та зайвої складності), який об'єднує облік силових тренувань, вимірювання вертикального стрибка (з оцінкою готовності ЦНС) та тренування спринту з аудіо-стартом і відеоаналізом. Додаток працює **повністю локально та офлайн**: усі дані (включно з вбудованою базою вправ у JSON-ресурсі бандла і власними вправами користувача в SwiftData) зберігаються лише на телефоні, без серверних баз даних, акаунтів, хмарної синхронізації чи мережевих запитів. Опціонально — синхронізація антропометрії та активності з Apple Health (`HealthKit`, локальне сховище iOS). Інтерфейс — повністю українською мовою.
+> **How to use this file:** Product source of truth for what TrainingApp *should* do. Features tagged `(Planned — Stage X)` are not yet implemented — check `plan.md` and `progress.md` before assuming they exist in code. Update when requirements change or when a planned stage ships (remove the tag).
 
-## 2. Функціональні модулі
+## 1. Purpose and Positioning
+**Training tracker** (`TrainingApp`) is a personal offline iOS training tracker (with no accounts, authentication, or unnecessary friction) combining strength workout logging, vertical jump measurement (with CNS readiness assessment), and sprint timing with voice start commands and frame-by-frame video analysis. The app operates **100% locally and offline**: all data (including the bundled base exercise catalog in JSON and custom user exercises in SwiftData) lives exclusively on the iPhone, with no backend databases, user accounts, cloud sync, or network requests. Optional anthropometry and workout activity sync is provided via Apple Health (`HealthKit`, local on-device iOS store). The entire user interface is in Ukrainian.
 
-### 2.1. Тренування (`AddWorkoutView`, `AddTemplateView`, `EditWorkoutView`, `EditTemplateView`, `ExerciseCatalogPickerView`)
-- **Призначення:** швидке логування силових сесій, керування багаторазовими шаблонами та відстеження тоннажу й робочих ваг.
-- **Реалізований функціонал:**
-  - Створення, перегляд, редагування (`EditTemplateView`) і видалення шаблонів тренувань (`Template`) зі списком вправ (`Exercise`: назва, вага, підходи, повторення).
-  - Конструктор тренування (`AddWorkoutView`, `ExerciseBuilderSectionContent`): додавання довільної кількості вправ із каталогу або чіпів-підказок раніше використаних назв, чи вибір шаблону з автоматичним заповненням чернетки (щоб перед збереженням можна було скоригувати вагу/підходи/повтори без зміни самого шаблону), а також перемикач автоматичного збереження нових тренувань в Apple Здоров'я (`HealthKit`).
-  - Ергономічна верстка рядків редагування вправ (`DraftExerciseEditorRow`, `ExerciseBuilderSectionContent`) у `List`/`Form` без накладання кнопок і перехоплення натискань між сусідніми `Button` та `Stepper`.
-  - **Вбудована офлайн-база базових вправ (`App/BuiltInExercises.json`, `ExerciseCatalog`, `CustomExercise`, `ExerciseCatalogPickerView`):** попередньо заповнений JSON-каталог найвідоміших базових силових та легкоатлетичних вправ українською мовою з фільтрацією за категоріями (`ExerciseCategory`), пошуком за назвою/аліасами та швидким вибором:
-    - каталог **вшитий у бандл застосунку (`BuiltInExercises.json`)** і доступний одразу після встановлення без інтернету та без завантаження з серверів;
-    - **власні вправи** користувача (`CustomExercise`) доповнюють каталог і зберігаються **лише локально на телефоні** в SwiftData (`ModelConfiguration(cloudKitDatabase: .none)`), без інтеграції з серверними БД, акаунтами чи `CloudKit`;
-    - вбудовані вправи не дублюються при повторному запуску/оновленні застосунку, а власні вправи ніколи не перезаписуються оновленням JSON-каталогу.
-  - Історія тренувань із відображенням назви, дати, загального тоннажу (`totalWeight`), переліку вправ, редагуванням по натисканню (`EditWorkoutView`) та видаленням свайпом.
-  - Графіки силового прогресу у `ProgressDashboardView` (`WorkoutChartMetric`): динаміка загального об'єму тренувань (`totalWeight`) та динаміка максимальної робочої ваги за обраною вправою.
+## 2. Functional Modules
 
-### 2.2. Стрибки (`AddJumpRecordView`, `EditJumpRecordView`, `JumpVideoMeasurementSection`)
-- **Призначення:** точний облік вертикальних стрибків, оцінка вибухової потужності та моніторинг втоми/готовності ЦНС.
-- **Типи стрибків та розширювана архітектура (`Models/Interfaces/`, `Models/Jumps/`, `JumpRegistry`):** базові види `SJ` (із підсіду), `CMJ` (з контр-рухом), `Box` (з ящика), `DJ` (у глибину) з можливістю легкого додавання нових типів стрибків:
-  - кожен вид стрибка описується окремою `struct` у `Models/Jumps/`, що реалізує спільний базовий інтерфейс `JumpProtocol` (ідіоматична для Swift заміна абстрактного базового класу), а весь код UI та сервісів працює поліморфно через `any JumpProtocol` і єдиний реєстр типів `JumpRegistry` без жорстких `switch`-блоків;
-  - додавання нового типу стрибка зводиться до створення однієї структури з потрібними інтерфейсами та її реєстрації в `JumpRegistry`.
-- **3 режими вимірювання:**
-  1. **Ручний:** пряме введення висоти (см).
-  2. **Час польоту:** таймер «Відрив / Приземлення» з живим індикатором 60 fps на базі спільного з модулем спринтів сервісу `SprintStopwatch` або ручне введення часу польоту з розрахунком висоти $h = \frac{9.81 \cdot t^2}{8} \cdot 100$.
-  3. **Відео:** вибір відео з медіатеки (`PhotosUI`), покадрова навігація (`VideoFrameScrubber` + `VideoFrameScrubberSection`, `AVAssetImageGenerator`), фіксація кадру відриву та приземлення з автоматичним розрахунком висоти.
-- **Аналітика та метрики:**
-  - Особисті рекорди (PR) за кожним типом стрибка.
-  - Усі види стрибків відображають **висоту стрибка (`см`)** та оцінку **пікової потужності (`Вт`)** за формулою **Sayers** на основі ваги тіла з `AthleteProfile`.
-  - Для стрибків із фазою приземлення чи затримкою (контактом) на землі, які реалізують інтерфейси `GroundContactJump` та `RSIMeasurableJump` (наприклад, `DropJump / DJ`), додатково обчислюється індекс реактивної сили (`RSI`), виводиться поруч із висотою та потужністю, і додається **як окрема додаткова вкладка `RSI`** на графіку прогресу.
-  - Оцінка готовності ЦНС (`JumpAnalytics.cnsReadiness`) за останнім `CMJ` відносно середнього значення за останні 30 днів (4 рівні: висока готовність, норма, помірна втома, втома ЦНС).
-  - **Індекс пружності `EUR` (*Eccentric Utilization Ratio* = `CMJ / SJ`):** порівняння кращих `CMJ` та `SJ` з інтерпретацією балансу реактивності й максимальної сили (`< 1.05`, `1.05–1.15`, `> 1.15`).
-  - Редагування та видалення записів історії.
+### 2.1. Strength Workouts (`AddWorkoutView`, `AddTemplateView`, `EditWorkoutView`, `EditTemplateView`, `ExerciseCatalogPickerView`)
+- **Purpose:** fast logging of strength sessions, reusable workout templates, and tracking of tonnage and exercise progression.
+- **Implemented capabilities:**
+  - Create, view, edit (`EditTemplateView`), and delete workout templates (`Template`) containing ordered lists of exercises (`Exercise`).
+  - Workout builder (`AddWorkoutView`, `ExerciseBuilderSectionContent`): add exercises from the offline catalog or quick-suggestion chips, load a template, or repeat a past workout with automatic prefill of the latest executed sets/weights/targets without mutating the template; export completed sessions to Apple Health (`HealthKit`). *(Active workout timer & configurable `WorkoutHealthActivityType`: Planned — Stage 8.)*
+  - Per-set editing (`DraftExerciseEditorRow`, `ExerciseBuilderSectionContent`) inside `List`/`Form` with clean hit targets. *(Equipment `EquipmentType` & measurement unit `ExerciseMeasurementType`: Planned — Stage 6. Cascading weight updates & set completion checkboxes: Planned — Stage 8.)*
+  - **Bundled offline base exercise catalog (`App/BuiltInExercises.json`, `ExerciseCatalog`, `CustomExercise`, `ExerciseCatalogPickerView`):** pre-populated JSON catalog of 53 foundational strength and track-and-field exercises in Ukrainian with filtering by category (`ExerciseCategory`) and equipment (`EquipmentType`), search by name/aliases, and quick selection:
+    - bundled directly inside the app (`BuiltInExercises.json`) and available immediately offline after installation without downloads;
+    - **custom user exercises** (`CustomExercise`) extend the catalog and are persisted **strictly locally on device** in SwiftData (`ModelConfiguration(cloudKitDatabase: .none)`), with no backend DB, accounts, or `CloudKit`;
+    - built-in exercises never duplicate across app launches/updates, and user custom exercises are never overwritten by JSON catalog updates.
+  - Workout history in `ProgressDashboardView` displaying workout name, date, total weighted tonnage (`totalWeight`), exercise summaries, tap-to-edit (`EditWorkoutView`), and swipe-to-delete.
+  - Strength progress charts in `ProgressDashboardView` (`WorkoutChartMetric`): total workout tonnage trend (`totalWeight`) and per-exercise progression. *(Weighted-only tonnage & unit-adaptive progression: Planned — Stage 6.)*
 
-### 2.3. Спринти (`SprintView`, `SprintVideoMeasurementSection`, `ManualSprintView`, `SprintDetailView`)
-- **Призначення:** фіксація спринтерських забігів зі сплітами, аудіо-командами старту, покадровим відеоаналізом та аналізом швидкості.
-- **Реалізований функціонал:**
-  - Пресети дистанцій (`10, 20, 30, 40, 60, 100 м`) та довільна дистанція.
-  - Вибір типу старту (`SprintStartType`: стоячи, низький старт, з ходу), покриття (`SprintSurface`: доріжка, зал, газон, асфальт) та режиму вимірювання (`SprintMeasurementMode`: `Секундомір` / `Відео`).
-  - **Живий секундомір (`SprintStopwatch` — спільний таймер із модулем стрибків):** оновлення 60 fps (`TimelineView`), фіксація проміжних сплітів, опціональне введення відміток метрів для сплітів (`splitDistances`) або автоматичний рівний поділ дистанції, нотатки до забігу.
-  - **Аудіо-старт (`SprintAudioStarter`):** озвучування команд українською (`«На старт»` → `«Увага»`), випадкова затримка `1.2–2.5 с`, двочастотний звуковий сигнал через `AVAudioEngine` (працює і в беззвучному режимі) + тактильний відгук, одночасний запуск секундоміра.
-  - **Покадровий відеоаналіз забігу (`SprintVideoAnalyzer`, `SprintVideoMeasurementSection` на базі спільних `VideoFrameScrubber` і `VideoFrameScrubberSection`):** вибір відео з медіатеки (`PhotosUI`), покадрова навігація (`-5 / -1 / +1 / +5` кадрів та слайдер), фіксація кадру старту, опціональних проміжних сплітів (із можливістю вказати їхні відмітки в метрах) і кадру фінішу, валідація порядку маркерів та автоматичний розрахунок часу, середньої й інтервальної швидкості зі збереженням у `SprintRecord`.
-  - Ручне додавання забігів (`ManualSprintView`) із попереднім аналізом відрізків та редагування деталей (`SprintDetailView`).
-  - Автоматичний розрахунок середньої та інтервальної швидкості (`м/с`, `км/год`), виділення пікового відрізка, відзнака PR по дистанціях, фільтрація історії за дистанцією.
-  - **Аналітика забігу (`SprintAnalytics`, `SprintDetailView`):** таблиця відрізків, графік профілю швидкості (`Swift Charts`: швидкість `м/с` за дистанцією `м` з накладанням еталонного забігу) та порівняння з PR або будь-яким іншим забігом на тій самій дистанції (загальна та поінтервальна різниця часу й швидкості).
+### 2.2. Vertical Jumps (`AddJumpRecordView`, `EditJumpRecordView`, `JumpVideoMeasurementSection`)
+- **Purpose:** accurate vertical jump tracking, explosive peak power estimation, and CNS fatigue/readiness monitoring.
+- **Jump types and extensible architecture (`Models/Interfaces/`, `Models/Entities/Jumps/`, `JumpRegistry`):** built-in `SJ` (Squat Jump), `CMJ` (Countermovement Jump), `Box` (Box Jump), and `DJ` (Drop Jump) with easy extensibility:
+  - each jump type is a dedicated `struct` in `Models/Entities/Jumps/` conforming to `JumpProtocol`, while UI and analytics operate polymorphically via `any JumpProtocol` and `JumpRegistry` without rigid `switch` statements;
+  - adding a new jump type requires only creating one struct conforming to the relevant protocols and registering it in `JumpRegistry`.
+- **3 measurement modes:**
+  1. **Manual:** direct jump height entry (`cm`).
+  2. **Flight time:** live 60 fps "Takeoff / Landing" timer powered by the shared `SprintStopwatch` service, or manual flight-time entry using $h = \frac{9.81 \cdot t^2}{8} \cdot 100$.
+  3. **Video:** select a video from the photo library (`PhotosUI`), scrub frame-by-frame (`VideoFrameScrubber` + `VideoFrameScrubberSection`, `AVAssetImageGenerator`), mark takeoff and landing frames, and compute jump height automatically.
+- **Analytics and metrics:**
+  - Personal records (PR) per jump type.
+  - Every jump type displays **jump height (`cm`)** and **peak power (`W`)** estimated via the **Sayers** equation using body weight from `AthleteProfile`.
+  - Jump types with ground-contact phases conforming to `GroundContactJump` and `RSIMeasurableJump` (e.g., `DropJump / DJ`) additionally compute Reactive Strength Index (`RSI`), display it alongside height and power, and expose a dedicated **`RSI` chart tab** in `ProgressDashboardView`.
+  - CNS readiness assessment (`JumpAnalytics.cnsReadiness`) comparing the latest `CMJ` against the 30-day rolling average (4 levels: optimal, normal, mild fatigue, CNS fatigue).
+  - **Eccentric Utilization Ratio (`EUR = CMJ / SJ`):** compares best `CMJ` and `SJ` heights with reactivity vs. max-strength balance interpretation (`< 1.05`, `1.05–1.15`, `> 1.15`).
+  - Full edit and delete support in history.
 
-### 2.4. Прогрес, Профіль атлета, Apple Health та Резервне копіювання (`ProgressDashboardView`, `AthleteProfileSection`, `LocalBackupSection`)
-- **Призначення:** єдина панель аналітики прогресу, профілю атлета, локальної інтеграції з Apple Здоров'ям та файлового бекапу.
-- **Реалізовані можливості:**
-  - Фільтрація за періодом (`Тиждень`, `Місяць`, `3 місяці`, `Весь час`) із лічильниками активності (тренування, стрибки, спринти).
-  - Сітка особистих рекордів (PR) для стрибків і ключових спринтерських дистанцій (`10, 30, 60, 100 м`).
-  - Графіки `Swift Charts` для динаміки силових тренувань (об'єм тренування / робоча вага за вправою), стрибків (вкладки `Висота (см)` і `Потужність (Вт)` для всіх стрибків + додаткова вкладка `RSI` для тих видів стрибків, що підтримують `RSIMeasurableJump`, напр. `DJ`) і спринтів (за дистанцією; перемикач метрик «Час» / «Швидкість»).
-  - Відображення поточного стану ЦНС та індексу пружності `EUR (CMJ / SJ)`.
-  - **Профіль атлета (`AthleteProfile`, `AthleteProfileSection`):** збереження імені, зросту (`см`) та ваги тіла (`кг`), автоматичний розрахунок індексу маси тіла (`ІМТ / BMI`) та використання ваги для формули пікової потужності Sayers у стрибках.
-  - **Інтеграція з Apple Health (`HealthKitService`, `AppleHealthStoreAdapter`):** підтягування актуальних даних зросту та ваги з локального сховища Apple Здоров'я в один дотик (із fallback на ручне введення), запис оновлених у профілі антропометричних даних назад в Apple Здоров'я, автозбереження нових силових тренувань та пакетний експорт історії тренувань у `HKWorkout` без дублікатів.
-  - **Локальне резервне копіювання (`LocalBackupService`, `LocalBackupSection`, `BackupExportDocument`):** повний експорт та імпорт усіх даних додатку (профіль атлета, власні вправи `CustomExercise`, шаблони, силові тренування, стрибки та спринти) у форматах **JSON** та **CSV** через системні `Файли` (`.fileExporter` / `.fileImporter`) або меню `Поділитися` (`ShareLink`), із захистом від створення дублікатів при повторному імпорті.
+### 2.3. Sprints (`SprintView`, `SprintVideoMeasurementSection`, `ManualSprintView`, `SprintDetailView`)
+- **Purpose:** record sprint runs with splits, voice start commands, frame-by-frame video timing, and velocity profiling.
+- **Implemented capabilities:**
+  - Distance presets (`10, 20, 30, 40, 60, 100 m`) plus custom distances.
+  - Start type (`SprintStartType`: standing, blocks, flying), surface (`SprintSurface`: track, indoor, turf, asphalt), and measurement mode (`SprintMeasurementMode`: `Секундомір` / `Відео`).
+  - **Live stopwatch (`SprintStopwatch` — shared timer with jumps):** 60 fps updates (`TimelineView`), intermediate split capture, optional custom split distance marks (`splitDistances`) or automatic equal-segment division, and run notes.
+  - **Voice audio starter (`SprintAudioStarter`):** speaks Ukrainian start commands (`«На старт»` → `«Увага»`), waits a randomized `1.2–2.5 s` hold, plays a dual-tone start signal via `AVAudioEngine` (audible even in silent mode) with haptic feedback, and starts the stopwatch simultaneously.
+  - **Frame-by-frame sprint video analysis (`SprintVideoAnalyzer`, `SprintVideoMeasurementSection` built on `VideoFrameScrubber` and `VideoFrameScrubberSection`):** pick a video (`PhotosUI`), step `-5 / -1 / +1 / +5` frames or scrub slider, mark start frame, optional intermediate split frames (with custom meter marks), and finish frame, validate marker order, and compute total/segment times and speeds automatically into `SprintRecord`.
+  - Manual sprint entry (`ManualSprintView`) with live segment preview and detailed run view/editor (`SprintDetailView`).
+  - Automatic average and segment speed computation (`m/s`, `km/h`), peak segment highlighting, per-distance PR badges, and distance filtering.
+  - **Run analytics (`SprintAnalytics`, `SprintDetailView`):** segment breakdown table, `Swift Charts` velocity profile (`m/s` vs. distance `m` with reference run overlay), and comparison against PR or any other run at the same distance.
 
-## 3. Нефункціональні вимоги та дані
-- **Локалізація:** 100% україномовний інтерфейс, підтримка коми й крапки при введенні чисел.
-- **Офлайн та приватність:** застосунок повністю функціональний без інтернету (зокрема в авіарежимі). Жодних мережевих запитів, серверних БД, реєстрації чи `CloudKit`: усі записи, профіль, вбудована база вправ і власні вправи користувача зберігаються лише на пристрої.
-- **Надійність даних:** локальне збереження в SwiftData без втрати даних при оновленні схеми; один профіль атлета (`AthleteProfile`) без зовнішніх серверів чи реєстрації.
-- **Резервне копіювання та екосистема:** експорт/імпорт локальних даних (JSON/CSV бекап, включно з власними вправами) лише через локальні файли (`Файли` / меню «Поділитися»), без хмарних серверів; інтеграція з Apple Health (`HealthKit`) як із локальним сховищем iOS.
-- **Якість коду:** `Swift 5` + `@MainActor` за замовчуванням, перевикористання спільних сервісів (`SprintStopwatch`, `VideoFrameScrubber`, `VideoFrameScrubberSection`), 0 попереджень компілятора, юніт-тести на бізнес-логіку та міграції.
+### 2.4. Status, Progress, Athlete Profile, Apple Health, and Local Backup (`StatusView`, `ProgressDashboardView`, `ProfileView`, `AthleteProfileSection`, `BackupMenuButton`)
+- **Purpose:** unified athlete readiness overview, progress analytics, centralized history, local Apple Health sync, and file-based backup.
+- **Implemented capabilities:**
+  - Initial `Стан` (`StatusView`) dashboard summarizing 7-day activity, CNS readiness, `EUR`, jump & sprint PR grids, and latest records.
+  - Period filtering (`Тиждень`, `Місяць`, `3 місяці`, `Весь час`) with activity counters (workouts, jumps, sprints) in `ProgressDashboardView`.
+  - `Swift Charts` trend graphs for strength workouts (total tonnage and per-exercise progress), jumps (`Висота (см)`, `Потужність (Вт)`, plus `RSI` for `RSIMeasurableJump`), and sprints (by distance; time vs. speed toggle), plus unified categorized history (`HistoryCategory`).
+  - **Athlete profile (`AthleteProfile`, `ProfileView`, `AthleteProfileSection`):** stores name, height (`cm`), and body weight (`kg`), computes `BMI`, and supplies body weight for Sayers jump power calculations; accessible from the top-right toolbar icon on every tab.
+  - **Apple Health integration (`HealthKitService`, `AppleHealthStoreAdapter`, `HealthKitOnboardingSheet`):** first-launch onboarding, automatic height/weight sync from local Apple Health storage (with full manual fallback), write-back of profile updates, and duplicate-safe `HKWorkout` export with configurable `WorkoutHealthActivityType`.
+  - **Local backup (`LocalBackupService`, `AutoBackupService`, `BackupMenuButton`, `BackupExportDocument`):** full offline export and import of all app entities (profile, `CustomExercise`, templates, workouts, jumps, sprints) in **JSON** and **CSV** formats via `Files` (`.fileExporter` / `.fileImporter`) or `ShareLink`, duplicate-safe import, and weekly local JSON auto-backups in `Documents/Backups` (rotating the latest 5 files).
+
+### 2.5. Offline Training Assistant (`TrainingAssistantView`, `TrainingAssistantService`, `FoundationModelsAssistantEngine`, `DeterministicTrainingAssistantEngine`)
+- **Purpose:** strictly on-device Ukrainian coaching chatbot that analyzes local workout, vertical jump, and sprint history, recommends foundational exercises, suggests complementary exercises for an active session, and generates complete workout plans saved as standard `Template` records.
+- **Implemented capabilities:**
+  - Accessible from both `Стан` (`StatusView`) and `Тренування` (`AddWorkoutView`), with live read access to local `WorkoutRecord`, `JumpRecord` (CNS readiness, `EUR`, `RSI`), `SprintRecord`, `CustomExercise`, `AthleteProfile`, and active workout `draftExercises`.
+  - **100% on-device execution:** uses Apple `FoundationModels` (`SystemLanguageModel` / `LanguageModelSession` with `@Generable` structured outputs via `if #available(iOS 26.0, *)` while preserving the `iOS 17.0` deployment target) when Apple Intelligence is available on device, and seamlessly falls back to `DeterministicTrainingAssistantEngine` powered by `ExerciseCatalog` and local training analytics on unsupported devices.
+  - Saves generated workout plans directly as standard SwiftData `Template` entities (`savePlanAsTemplate`) with cloned `Exercise` records and historical working-weight prefill, and supports 1-tap insertion of suggested exercises or generated plans into the active workout builder.
+
+## 3. Non-Functional Requirements and Data Guarantees
+- **Localization:** 100% Ukrainian user interface; accepts both comma (`,`) and dot (`.`) decimal separators.
+- **Offline and privacy:** fully functional without internet access (including Airplane Mode). Zero network requests, backend servers, user accounts, or `CloudKit`: all records, profile data, built-in exercises, and custom exercises stay strictly on device.
+- **Data durability:** SwiftData persistence with non-destructive lightweight schema migrations; single local `AthleteProfile`.
+- **Backup and ecosystem:** local file export/import only (JSON/CSV via `Files` / Share sheet) without cloud servers; Apple Health (`HealthKit`) used strictly as local on-device iOS storage.
+- **Code quality:** `Swift 5` with default `@MainActor` isolation, shared services (`SprintStopwatch`, `VideoFrameScrubber`, `VideoFrameScrubberSection`), 0 compiler warnings, and unit tests covering business logic and schema migrations.

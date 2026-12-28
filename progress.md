@@ -1,34 +1,39 @@
-# Прогрес проєкту: Training tracker
+# Project Progress: TrainingApp (Training tracker)
 
-Оновлено: 2026-12-27
+> **How to use this file:** Living changelog of completed milestones, commit hashes, test counts, and open bugs. After finishing a stage, append one concise bullet under **Completed Milestones**, update **Current Status** / `Updated:` date, and keep **Next Steps** synced with `plan.md`.
 
-## Поточний статус
-Повністю завершено **Етап 3 (3.1–3.5)**, автоматизовані перевірки **Етапу 4** та весь **Етап 5 (5.1 — Apple Health, 5.2 — Профіль, 5-вкладкова навігація з початковою вкладкою «Стан» і автобекап, 5.3 — Конструктор тренувань з вибором вправи без ручного текстового поля, окремими вагами й повторами для кожного підходу, автодублюванням ваги 1-го підходу та автопідтягуванням ваг із останнього виконання)**. Проєкт збирається з **0 errors, 0 Swift warnings**, усі тести проходять (`55/55 passed`), запуск на симуляторі перевірено без помилок міграції чи UIKit. Наступний крок — **Етап 6 (Типи вправ: обладнання та одиниці виміру)**.
+Updated: 2026-12-28
 
-## Що вже зроблено (ключові коміти)
-- `edda098`, `235fe86` — базовий MVP (тренування, стрибки, списки).
-- `d6c6637` — оновлено `JumpRecord`, додано `SprintRecord` та `AthleteProfile`.
-- `6794da8` — реалізовано сервіси `SprintStopwatch` та `SprintAudioStarter`.
-- `c22b643`, `f56f093` — додано UI спринтів (`SprintView`, `ManualSprintView`, `SprintDetailView`) та вкладку у `MainTabView`.
-- `304c339` — виправлено міграцію SwiftData та реалізовано шаблони тренувань.
-- `d2b5937` — додано 3 режими вимірювання стрибків, покадровий відеоаналіз та `JumpAnalytics` (ЦНС, PR, Sayers).
-- `5e6cd9c` — додано `ProgressDashboardView` зі `Swift Charts` та вкладкою «Прогрес».
-- `5698736`, `aaca68f` — додано юніт-тести (`Training_trackerTests`, `JumpTests`, `SprintTests`), `AGENTS.md`, виправлено збереження ваги тіла та приховування numpad.
-- `681d8e2`, `1479e74` — усі `enum` винесено в окремі файли, папки реорганізовано у `Models/Entities`, `Models/Enums` та `Views/{Add,Edit,Components,Screens}`.
-- `a3ee0a1`, `154cce7` — завершено Етап 2: видалено заглушку `AddExerciseToWorkout.swift`, прибрано зайві поля з `AthleteProfile` (з тестом міграції SwiftData), додано `.gitignore` та документацію.
-- `3797baf` — завершено **Етап 3.1 (Модуль «Тренування»)**: конструктор довільного списку вправ у `AddWorkoutView`, редагування збережених тренувань (`EditWorkoutView`) та шаблонів (`EditTemplateView`), відображення тоннажу в історії, графіки динаміки об'єму й робочої ваги за вправами у `ProgressDashboardView`, набір тестів `WorkoutTests`.
-- `e65b8da` — завершено **Етап 3.2 (Аналітика стрибків і спринтів)**: опціональні відмітки сплітів `SprintRecord.splitDistances` із fallback на рівний поділ дистанції, сервіс `SprintAnalytics`, індекс пружності `EUR (CMJ / SJ)`, розширені тести у `SprintTests` і `JumpTests`.
-- `91a5fdc`, `3dbd1fc`, `684488b` — завершено **Етап 3.3**: виправлено накладання кнопок і `Stepper`-ів у конструкторах вправ, винесено вбудовану офлайн-базу 53 вправ у JSON-ресурс бандла (`App/BuiltInExercises.json`) із локальними власними вправами `CustomExercise`, реалізовано Protocol-Oriented архітектуру видів стрибків (`Models/Interfaces/`, `Models/Entities/Jumps/`, `JumpRegistry`) і додано окрему вкладку `RSI` поруч із висотою та потужністю для стрибків, які реалізують `RSIMeasurableJump`.
-- `fcd58bb` — завершено **Етап 3.4 (Спільний таймер та покадровий відеоаналіз для спринтів)**: уніфіковано ручний таймер на базі `SprintStopwatch` для спринтів і часу польоту у стрибках (`AddJumpRecordView`), винесено спільний покадровий скрабер `VideoFrameScrubber` (`TransferredVideoMovie`) та UI-секцію `VideoFrameScrubberSection`, додано режим відеоаналізу забігів зі стартом, проміжних сплітів і фінішем (`SprintMeasurementMode`, `SprintVideoAnalyzer`, `SprintVideoMeasurementSection` у `SprintView`).
-- `f19a665` — додано `StarterDataSeeder` із базовими стартовими записами для тренувань (3 сесії + 1 шаблон), стрибків (`CMJ`, `SJ`, `DJ` із `RSI`, `ЦНС` та `EUR`) і спринтів (`30 м` і `60 м` зі сплітами та відмітками дистанцій), покрито тестами (`39/39 passed`).
-- `76d8d77`, `1f3eaf2` — завершено **Етап 3.5** (профіль атлета, `HealthKit`, локальний бекап JSON/CSV) та перевірено встановлення й холодний запуск на фізичному `iPhone Петро` (`45/45 passed`).
-- `e996238`, `2aea98e` — завершено **Етап 5.1 (Apple Health)** та реорганізовано структуру `Models/DTOs/`, `Models/Entities/Jumps/` і `Services/{Analytics,Backup,HealthKit,Jump,Sprint,Video,Workout}/` (`48/48 passed`).
-- `6638772` — завершено **Етап 5.2 (Профіль, навігація та головний екран «Стан»)**: додано 5-вкладкову навігацію (`AppTab`, початкова вкладка `StatusView`), винесено профіль в окремий екран `ProfileView` за іконкою в toolbar (`.profileToolbar()`) із нейтральними підписами полів і без дублювання ваги у «Стрибках», перенесено історію всіх записів у «Прогрес» (`HistoryCategory`, `WorkoutHistoryRow`, `JumpHistoryRow`, `SprintHistoryRow`) із збереженням редагування й видалення, замінено секцію бекапу на компактне меню `BackupMenuButton` та додано `AutoBackupService` із локальним тижневим автобекапом і ротацією останніх 5 файлів (`51/51 passed`).
-- Поточний коміт — завершено **Етап 5.3 (Конструктор тренувань)**: прибрано текстове поле «Назва вправи» з `ExerciseBuilderSectionContent` і `DraftExerciseEditorRow` (вправа обирається з каталогу або створюється як `CustomExercise`), додано `WorkoutDraftSet` і по-підходні `setWeights`/`setReps` в `Exercise` з легкою міграцією SwiftData, реалізовано автодублювання ваги 1-го підходу в інші підходи, меню «Повторити виконане тренування» в `AddWorkoutView` та автопідтягування останніх робочих ваг і повторів при виборі шаблону, повторі тренування або виборі вправи (`55/55 passed`).
+## Current Status
+Completed **Stage 1**, **Stage 2**, **Stage 3 (3.1–3.5)**, automated checks of **Stage 4**, **Stage 5 (5.1–5.3)**, **Stage 6 (Exercise Types: Equipment and Measurement Units)**, and **Stage 7 (Offline Training Assistant / Chatbot)**. Fixed `TrainingApp.xcodeproj` paths, entitlements, target dependency, deployment target (`17.0`), and shared scheme after the folder rename from `Training tracker` to `TrainingApp`. The project compiles with **0 errors, 0 warnings** and passes all unit tests (**`63/63 passed`**). Next step — **Stage 8 (Active Workout Session, Set UX, and Apple Health Refinements)**.
 
-## Відомий техборг та відкриті баги / задачі
-- Немає відкритих критичних багів.
+## Completed Milestones (Key Commits)
+- `edda098`, `235fe86` — baseline MVP (workouts, jumps, lists).
+- `d6c6637` — updated `JumpRecord`, added `SprintRecord` and `AthleteProfile`.
+- `6794da8` — implemented `SprintStopwatch` and `SprintAudioStarter`.
+- `c22b643`, `f56f093` — added sprint UI (`SprintView`, `ManualSprintView`, `SprintDetailView`) and tab in `MainTabView`.
+- `304c339` — fixed SwiftData migration and implemented workout templates.
+- `d2b5937` — added 3 jump measurement modes, frame-by-frame video analysis, and `JumpAnalytics` (CNS, PR, Sayers).
+- `5e6cd9c` — added `ProgressDashboardView` with `Swift Charts`.
+- `5698736`, `aaca68f` — added unit test suites (`Training_trackerTests`, `JumpTests`, `SprintTests`), `AGENTS.md`, body weight persistence fix, and numpad dismissal.
+- `681d8e2`, `1479e74` — extracted all `enum` types into individual files and organized `Models/{Entities,Enums}` and `Views/{Add,Edit,Components,Screens}`.
+- `a3ee0a1`, `154cce7` — completed Stage 2: removed `AddExerciseToWorkout.swift` stub, cleaned `AthleteProfile` fields with SwiftData migration test, updated `.gitignore` and docs.
+- `901a7ea` — completed Stage 3.1 (multi-exercise workout builder, `EditWorkoutView`, `EditTemplateView`) and Stage 3.2 (sprint split velocity analytics, run comparison, `EUR = CMJ / SJ`).
+- `91a5fdc`, `3dbd1fc`, `684488b` — completed Stage 3.3: fixed workout builder control layout, bundled 53 base exercises in `App/BuiltInExercises.json` with local `CustomExercise`, implemented protocol-oriented jump architecture (`JumpProtocol`, `RSIMeasurableJump`, `JumpRegistry`) and `RSI` chart tab.
+- `fcd58bb` — completed Stage 3.4: unified `SprintStopwatch` across sprints and jumps, extracted shared `VideoFrameScrubber` and `VideoFrameScrubberSection`, added frame-by-frame sprint video analysis.
+- `f19a665` — added `StarterDataSeeder` for initial workouts, template, jumps, and sprints (`39/39 passed`).
+- `76d8d77`, `1f3eaf2` — completed Stage 3.5 (athlete profile, `HealthKit`, local JSON/CSV backup) and verified deployment & cold launch on physical `iPhone Петро` (`45/45 passed`).
+- `e996238`, `2aea98e` — completed Stage 5.1 (Apple Health privacy keys, onboarding, post-workout export) and reorganized `Models/DTOs/` and `Services/` (`48/48 passed`).
+- `6638772` — completed Stage 5.2 (5-tab navigation with `StatusView`, toolbar `ProfileView`, centralized history in `ProgressDashboardView`, `BackupMenuButton`, and `AutoBackupService`; `51/51 passed`).
+- Stage 5.3 — removed free-text exercise name input in favor of catalog selection, added `WorkoutDraftSet` and per-set `setWeights`/`setReps` on `Exercise` with lightweight migration, repeat-workout menu, and automatic history prefill (`55/55 passed`).
+- Stage 6 — added `EquipmentType` and `ExerciseMeasurementType` with valid combinations, updated `BuiltInExercises.json`, `CustomExercise`, `Exercise`, `ExerciseCatalog` equipment filtering, adaptive set inputs (`ExerciseBuilderSectionContent`, `DraftExerciseEditorRow`), weighted-only tonnage, unit-aware progress charts (`ProgressDashboardView`), JSON/CSV backups, and repaired `TrainingApp.xcodeproj` after folder rename (`58/58 passed`).
+- Stage 7 — implemented 100% offline Ukrainian training assistant (`TrainingAssistantView`, `TrainingAssistantService`, `FoundationModelsAssistantEngine` for `iOS 26+` Apple Intelligence with `DeterministicTrainingAssistantEngine` fallback on `iOS 17+`), session complementation, automatic plan generation, and `Template` persistence (`63/63 passed`).
 
-## Наступні кроки
-1. **Етап 6 — Типи вправ:** обладнання (штанга, гантелі, гиря тощо) та одиниці виміру (кг × повтори, секунди тощо).
-2. **Етап 7 — Офлайн-асистент тренувань (чат-бот)** на on-device моделі з fallback.
+## Known Technical Debt / Open Bugs
+- No open critical bugs.
+
+## Next Steps
+1. **Stage 8 — Active Workout Session, Set UX & HealthKit Refinements (Current):** cascading weights, workout-level tonnage only, active timer, `WorkoutHealthActivityType`, checkboxes, onboarding scroll fix.
+2. **Stage 9 — Status Readiness Chart:** sleep & recovery data from Apple Health on `StatusView`.
+3. **Stage 10 — Apple Watch App:** companion watchOS workout view & set completion sync.
+4. **Stage 4 (remaining manual check):** live field verification on physical iPhone.
