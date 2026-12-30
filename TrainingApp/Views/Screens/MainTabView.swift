@@ -8,6 +8,7 @@ struct MainTabView: View {
 
     @State private var selectedTab: AppTab = AppTab.initial
     @State private var healthKitService = HealthKitService()
+    @State private var watchSyncService = PhoneWatchWorkoutSyncService()
     @State private var showHealthKitOnboarding = false
 
     var body: some View {
@@ -21,7 +22,9 @@ struct MainTabView: View {
             }
         }
         .environment(healthKitService)
+        .environment(watchSyncService)
         .task {
+            watchSyncService.activate()
             AutoBackupService.performBackupIfNeeded(in: modelContext)
 
             if healthKitService.shouldPresentOnboarding {

@@ -6,6 +6,10 @@
 	objectVersion = 110;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		FE99A10C30CC900100202411 /* Training tracker Watch App.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = FE99A10130CC900100202411 /* Training tracker Watch App.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		FE4C8AF530CC8FEB00202411 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -14,11 +18,31 @@
 			remoteGlobalIDString = FE1FDD463086A3710029F12F;
 			remoteInfo = "Training tracker";
 		};
+		FE99A10A30CC900100202411 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FE1FDD3F3086A3710029F12F /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = FE99A10630CC900100202411;
+			remoteInfo = "Training tracker Watch App";
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		FE99A10D30CC900100202411 /* Embed Watch Content */ = {
+			isa = PBXCopyFilesBuildPhase;
+			dstPath = "$(CONTENTS_FOLDER_PATH)/Watch";
+			dstSubfolder = Product;
+			files = (
+				FE99A10C30CC900100202411 /* Training tracker Watch App.app in Embed Watch Content */,
+			);
+			name = "Embed Watch Content";
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		FE1FDD473086A3710029F12F /* Training tracker.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Training tracker.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		FE4C8AEE30CC8FEB00202411 /* Training trackerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "Training trackerTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+		FE99A10130CC900100202411 /* Training tracker Watch App.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Training tracker Watch App.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -30,6 +54,11 @@
 		FE4C8AEF30CC8FEB00202411 /* TrainingAppTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = TrainingAppTests;
+			sourceTree = "<group>";
+		};
+		FE99A10230CC900100202411 /* TrainingAppWatch */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = TrainingAppWatch;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -45,6 +74,11 @@
 			files = (
 			);
 		};
+		FE99A10430CC900100202411 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			files = (
+			);
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -52,6 +86,7 @@
 			isa = PBXGroup;
 			children = (
 				FE1FDD493086A3710029F12F /* TrainingApp */,
+				FE99A10230CC900100202411 /* TrainingAppWatch */,
 				FE4C8AEF30CC8FEB00202411 /* TrainingAppTests */,
 				FE1FDD483086A3710029F12F /* Products */,
 			);
@@ -61,6 +96,7 @@
 			isa = PBXGroup;
 			children = (
 				FE1FDD473086A3710029F12F /* Training tracker.app */,
+				FE99A10130CC900100202411 /* Training tracker Watch App.app */,
 				FE4C8AEE30CC8FEB00202411 /* Training trackerTests.xctest */,
 			);
 			name = Products;
@@ -76,8 +112,12 @@
 				FE1FDD433086A3710029F12F /* Sources */,
 				FE1FDD443086A3710029F12F /* Frameworks */,
 				FE1FDD453086A3710029F12F /* Resources */,
+				FE99A10D30CC900100202411 /* Embed Watch Content */,
 			);
 			buildRules = (
+			);
+			dependencies = (
+				FE99A10B30CC900100202411 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				FE1FDD493086A3710029F12F /* TrainingApp */,
@@ -108,6 +148,24 @@
 			productReference = FE4C8AEE30CC8FEB00202411 /* Training trackerTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		FE99A10630CC900100202411 /* Training tracker Watch App */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = FE99A10730CC900100202411 /* Build configuration list for PBXNativeTarget "Training tracker Watch App" */;
+			buildPhases = (
+				FE99A10330CC900100202411 /* Sources */,
+				FE99A10430CC900100202411 /* Frameworks */,
+				FE99A10530CC900100202411 /* Resources */,
+			);
+			buildRules = (
+			);
+			fileSystemSynchronizedGroups = (
+				FE99A10230CC900100202411 /* TrainingAppWatch */,
+			);
+			name = "Training tracker Watch App";
+			productName = "Training tracker Watch App";
+			productReference = FE99A10130CC900100202411 /* Training tracker Watch App.app */;
+			productType = "com.apple.product-type.application";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -124,6 +182,9 @@
 					FE4C8AED30CC8FEB00202411 = {
 						CreatedOnToolsVersion = 27.1;
 						TestTargetID = FE1FDD463086A3710029F12F;
+					};
+					FE99A10630CC900100202411 = {
+						CreatedOnToolsVersion = 27.1;
 					};
 				};
 			};
@@ -142,6 +203,7 @@
 			projectRoot = "";
 			targets = (
 				FE1FDD463086A3710029F12F /* Training tracker */,
+				FE99A10630CC900100202411 /* Training tracker Watch App */,
 				FE4C8AED30CC8FEB00202411 /* Training trackerTests */,
 			);
 		};
@@ -154,6 +216,11 @@
 			);
 		};
 		FE4C8AEC30CC8FEB00202411 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			files = (
+			);
+		};
+		FE99A10530CC900100202411 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			files = (
 			);
@@ -171,6 +238,11 @@
 			files = (
 			);
 		};
+		FE99A10330CC900100202411 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			files = (
+			);
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -178,6 +250,11 @@
 			isa = PBXTargetDependency;
 			target = FE1FDD463086A3710029F12F /* Training tracker */;
 			targetProxy = FE4C8AF530CC8FEB00202411 /* PBXContainerItemProxy */;
+		};
+		FE99A10B30CC900100202411 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = FE99A10630CC900100202411 /* Training tracker Watch App */;
+			targetProxy = FE99A10A30CC900100202411 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -437,6 +514,76 @@
 			};
 			name = Release;
 		};
+		FE99A10830CC900100202411 /* Debug configuration for PBXNativeTarget "Training tracker Watch App" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = S6PJB42RAN;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Тренування";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "PET.Training-tracker";
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "PET.Training-tracker.watchkitapp";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Debug;
+		};
+		FE99A10930CC900100202411 /* Release configuration for PBXNativeTarget "Training tracker Watch App" */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = S6PJB42RAN;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Тренування";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown";
+				INFOPLIST_KEY_WKCompanionAppBundleIdentifier = "PET.Training-tracker";
+				INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "PET.Training-tracker.watchkitapp";
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = watchos;
+				SKIP_INSTALL = YES;
+				STRING_CATALOG_GENERATE_SYMBOLS = YES;
+				SUPPORTED_PLATFORMS = "watchos watchsimulator";
+				SWIFT_APPROACHABLE_CONCURRENCY = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_UPCOMING_FEATURE_MEMBER_IMPORT_VISIBILITY = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = 4;
+				WATCHOS_DEPLOYMENT_TARGET = 10.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -461,6 +608,14 @@
 			buildConfigurations = (
 				FE4C8AF330CC8FEB00202411 /* Debug configuration for PBXNativeTarget "Training trackerTests" */,
 				FE4C8AF430CC8FEB00202411 /* Release configuration for PBXNativeTarget "Training trackerTests" */,
+			);
+			defaultConfigurationName = Release;
+		};
+		FE99A10730CC900100202411 /* Build configuration list for PBXNativeTarget "Training tracker Watch App" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FE99A10830CC900100202411 /* Debug configuration for PBXNativeTarget "Training tracker Watch App" */,
+				FE99A10930CC900100202411 /* Release configuration for PBXNativeTarget "Training tracker Watch App" */,
 			);
 			defaultConfigurationName = Release;
 		};

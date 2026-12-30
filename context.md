@@ -5,8 +5,9 @@
 ## 1. Environment and Configuration
 - **Repository root:** `/Users/petropastuhov/Xcode/TrainingApp/TrainingApp`
 - **Xcode project:** `TrainingApp.xcodeproj`
-- **Main app target:** `TrainingApp` (`PET.Training-tracker`)
-- **Unit test target:** `TrainingAppTests` (Swift Testing framework)
+- **Main app target:** `Training tracker` (`PET.Training-tracker`, sources in `TrainingApp/`)
+- **Companion watchOS target:** `Training tracker Watch App` (`PET.Training-tracker.watchkitapp`, `watchOS 10.0+`, sources in `TrainingAppWatch/`, embedded in iOS app with `WKRunsIndependentlyOfCompanionApp = YES`)
+- **Unit test target:** `Training trackerTests` (sources in `TrainingAppTests/`, Swift Testing framework)
 - **Deployment target:** iOS `17.0+`, tested on iOS Simulator and physical iPhone (`iPhone Петро`, Free Apple ID Personal Team signing + Developer Mode).
 - **Build & privacy configuration:**
   - `PBXFileSystemSynchronizedRootGroup` — new `.swift` files and bundle resources (`.json`) under `TrainingApp/` are compiled/bundled automatically.
@@ -42,10 +43,11 @@
     - `HealthKitAnthropometrySnapshot.swift` — latest height (`cm`) and body weight (`kg`) snapshot from Apple Health.
     - `DailyHealthRecoveryMetrics.swift`, `HealthKitRecoverySnapshot.swift`, `DailyReadinessPoint.swift`, `AthleteReadinessAssessment.swift` — Apple Health daily sleep/HRV/resting-HR recovery snapshots and 7-day athlete readiness assessment models.
     - `AssistantContextSnapshot.swift`, `AssistantRecommendedExercise.swift`, `AssistantWorkoutPlan.swift`, `AssistantResponseDraft.swift`, `AssistantChatMessage.swift` — value snapshots, recommended exercises, workout plans, and chat message DTOs for the offline training assistant.
+    - `WatchWorkoutSetItem.swift`, `WatchWorkoutExerciseItem.swift`, `WatchActiveWorkoutSnapshot.swift`, `WatchWorkoutCommand.swift` — `Codable` wire payloads for bidirectional iPhone ↔ Apple Watch active-workout and set-completion sync.
   - `Enums/`:
-    - `AppTab.swift`, `HistoryCategory.swift`, `ExerciseCategory.swift`, `EquipmentType.swift`, `ExerciseMeasurementType.swift`, `JumpType.swift`, `JumpMeasurementMode.swift`, `JumpChartMetric.swift`, `EURInterpretationLevel.swift`, `SprintMeasurementMode.swift`, `SprintStartType.swift`, `SprintSurface.swift`, `SprintStopwatchState.swift`, `SprintAudioPhase.swift`, `SprintChartMetric.swift`, `WorkoutChartMetric.swift`, `WorkoutHealthActivityType.swift`, `ProgressPeriod.swift`, `CNSReadinessLevel.swift`, `AthleteReadinessLevel.swift`, `ReadinessChartMode.swift`, `BodyWeightSaveOutcome.swift`, `AthleteProfileSaveOutcome.swift`, `BackupExportFormat.swift`, `AssistantMessageRole.swift`, `AssistantBackendMode.swift`, `AssistantWorkoutFocus.swift`, `AssistantQuickPrompt.swift`, `TrainingAssistantError.swift`.
+    - `AppTab.swift`, `HistoryCategory.swift`, `ExerciseCategory.swift`, `EquipmentType.swift`, `ExerciseMeasurementType.swift`, `JumpType.swift`, `JumpMeasurementMode.swift`, `JumpChartMetric.swift`, `EURInterpretationLevel.swift`, `SprintMeasurementMode.swift`, `SprintStartType.swift`, `SprintSurface.swift`, `SprintStopwatchState.swift`, `SprintAudioPhase.swift`, `SprintChartMetric.swift`, `WorkoutChartMetric.swift`, `WorkoutHealthActivityType.swift`, `ProgressPeriod.swift`, `CNSReadinessLevel.swift`, `AthleteReadinessLevel.swift`, `ReadinessChartMode.swift`, `BodyWeightSaveOutcome.swift`, `AthleteProfileSaveOutcome.swift`, `BackupExportFormat.swift`, `AssistantMessageRole.swift`, `AssistantBackendMode.swift`, `AssistantWorkoutFocus.swift`, `AssistantQuickPrompt.swift`, `TrainingAssistantError.swift`, `WatchWorkoutCommandKind.swift`.
   - `Interfaces/`:
-    - `JumpProtocol.swift`, `GroundContactJump.swift`, `RSIMeasurableJump.swift`, `HealthKitStoreProtocol.swift`, `TrainingAssistantEngineProtocol.swift`.
+    - `JumpProtocol.swift`, `GroundContactJump.swift`, `RSIMeasurableJump.swift`, `HealthKitStoreProtocol.swift`, `TrainingAssistantEngineProtocol.swift`, `WatchConnectivityTransportProtocol.swift`.
 - `Services/`:
   - `Analytics/` — `StatusAnalytics`, `WorkoutAnalytics`, `JumpAnalytics`, `SprintAnalytics`.
   - `Assistant/` — `TrainingAssistantService`, `FoundationModelsAssistantEngine`, `FoundationModelAssistantPayload`, `FoundationModelExerciseSpec`, `DeterministicTrainingAssistantEngine`.
@@ -53,6 +55,7 @@
   - `Sprint/` — `SprintStopwatch`, `SprintAudioStarter`, `SprintVideoAnalyzer`.
   - `Video/` — `TransferredVideoMovie`, `VideoFrameScrubber`.
   - `Workout/` — `ExerciseCatalog`, `StarterDataSeeder`, `ActiveWorkoutTracker`.
+  - `Watch/` — `AppleWatchConnectivityTransport`, `PhoneWatchWorkoutSyncService`.
   - `HealthKit/` — `AppleHealthStoreAdapter`, `HealthKitService`.
   - `Backup/` — `AutoBackupService`, `BackupExportDocument`, `LocalBackupService`.
 - `Views/`:
@@ -61,7 +64,12 @@
   - `Components/` — `DraftExerciseEditorRow`, `ExerciseBuilderSectionContent`, `ExerciseCatalogPickerView`, `VideoFrameScrubberSection`, `JumpVideoMeasurementSection`, `SprintVideoMeasurementSection`, `AthleteProfileSection`, `ProfileToolbarModifier`, `HealthKitOnboardingSheet`, `AthleteReadinessChartCard`, `CNSReadinessCard`, `EURSummaryCard`, `JumpPersonalRecordsGrid`, `SprintPersonalRecordsGrid`, `WorkoutHistoryRow`, `JumpHistoryRow`, `SprintHistoryRow`, `BackupMenuButton`, `AssistantMessageBubbleView`, `AssistantPlanCardView`.
   - `Screens/` — `MainTabView`, `StatusView`, `ProfileView`, `SprintView`, `ProgressDashboardView`, `TrainingAssistantView`.
 - `TrainingAppTests/`:
-  - `Training_trackerTests.swift`, `WorkoutTests.swift`, `JumpTests.swift`, `SprintTests.swift`, `ProfileHealthAndBackupTests.swift`, `TrainingAssistantTests.swift`.
+  - `Training_trackerTests.swift`, `WorkoutTests.swift`, `JumpTests.swift`, `SprintTests.swift`, `ProfileHealthAndBackupTests.swift`, `TrainingAssistantTests.swift`, `WatchWorkoutSyncTests.swift`.
+- `TrainingAppWatch/` (`watchOS 10.0+`):
+  - `App/` — `TrainingTrackerWatchApp.swift`, `Assets.xcassets/`.
+  - `Models/` — `WatchWorkoutCommandKind.swift`, `WatchWorkoutSetItem.swift`, `WatchWorkoutExerciseItem.swift`, `WatchActiveWorkoutSnapshot.swift`, `WatchWorkoutCommand.swift`.
+  - `Services/` — `WatchSessionClient.swift`, `WatchWorkoutStore.swift`.
+  - `Views/` — `WatchActiveWorkoutView.swift`, `WatchExerciseSetsView.swift`.
 
 ## 3. Schema Nuances, UI Conventions, and Technical Notes
 - **Historical SwiftData identifiers:** `JumpType.contermovementJump` and `Template.execrcises` contain historical typos that must not be renamed without a `SchemaMigrationPlan` to preserve compatibility with existing SQLite stores.

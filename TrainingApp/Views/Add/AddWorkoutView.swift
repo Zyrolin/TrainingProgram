@@ -5,6 +5,7 @@ import SwiftUI
 struct AddWorkoutView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(HealthKitService.self) private var envHealthKitService: HealthKitService?
+    @Environment(PhoneWatchWorkoutSyncService.self) private var envWatchSyncService: PhoneWatchWorkoutSyncService?
 
     @Query(sort: \WorkoutRecord.date, order: .reverse) var workouts: [WorkoutRecord]
     @Query(sort: \Template.name, order: .forward) var templates: [Template]
@@ -146,6 +147,22 @@ struct AddWorkoutView: View {
                 Button("Зрозуміло", role: .cancel) {}
             } message: {
                 Text(errorMessage)
+            }
+            .onAppear {
+                configureAppleWatchSync()
+                syncActiveWorkoutToWatch()
+            }
+            .onChange(of: draftExercises) { _, _ in
+                syncActiveWorkoutToWatch()
+            }
+            .onChange(of: customWorkoutName) { _, _ in
+                syncActiveWorkoutToWatch()
+            }
+            .onChange(of: workoutTracker.isActive) { _, _ in
+                syncActiveWorkoutToWatch()
+            }
+            .onChange(of: workoutTracker.selectedActivityType) { _, _ in
+                syncActiveWorkoutToWatch()
             }
         }
     }
@@ -706,6 +723,48 @@ struct AddWorkoutView: View {
         Task { @MainActor in
             showError = true
         }
+    }
+
+    private func configureAppleWatchSync() {
+        guard let watchService = envWatchSyncService else { return }
+        watchService.activate()
+        watchService.onSnapshotRequested = {
+            syncActiveWorkoutToWatch()
+        }
+        watchService.onApplyWatchCommand = { command in
+            var updatedDrafts = draftExercises
+            let didMutate = PhoneWatchWorkoutSyncService.applyCommand(command, to: &updatedDrafts)
+            if didMutate {
+                withAnimation(.snappy) {
+                    draftExercises = updatedDrafts
+                }
+            } else {
+                syncActiveWorkoutToWatch()
+            }
+        }
+    }
+
+    private func syncActiveWorkoutToWatch() {
+        guard let watchService = envWatchSyncService else { return }
+        let trimmedCustom = customWorkoutName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let resolvedTitle: String
+        if !trimmedCustom.isEmpty {
+            resolvedTitle = trimmedCustom
+        } else if let selectedTemplate {
+            resolvedTitle = selectedTemplate.name
+        } else if let activeRepeatedWorkout {
+            resolvedTitle = activeRepeatedWorkout.name
+        } else {
+            resolvedTitle = "Поточне тренування"
+        }
+
+        _ = watchService.publishActiveWorkout(
+            workoutTitle: resolvedTitle,
+            isTimerActive: workoutTracker.isActive,
+            timerStartedAt: workoutTracker.startedAt,
+            activityType: workoutTracker.selectedActivityType,
+            draftExercises: draftExercises
+        )
     }
 }
 

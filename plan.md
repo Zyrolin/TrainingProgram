@@ -10,17 +10,15 @@
 - **Stage 6. Exercise Types: Equipment & Measurement Units** — `EquipmentType` + `ExerciseMeasurementType` valid combinations, `BuiltInExercises.json`, `CustomExercise` & `Exercise` optional raw-value migration columns, equipment catalog filter, adaptive set inputs, weighted-only tonnage, unit-aware progress charts, JSON/CSV backup (`58/58 passed`).
 - **Stage 7. Offline Training Assistant (Chatbot)** — 100% on-device Ukrainian coaching chat (`TrainingAssistantView`, `TrainingAssistantService`) using Apple `FoundationModels` (`iOS 26+`) with deterministic `ExerciseCatalog` fallback, session complementation, and `Template` plan saving (`63/63 passed`).
 - **Stage 8. Active Workout Session, Set UX & Apple Health Refinements** — Cascading per-set weight updates, workout-level tonnage only, live `ActiveWorkoutTracker` timer + Apple Health live workout builder, configurable `WorkoutHealthActivityType`, set completion checkboxes & completed-row highlight, scrollable `HealthKitOnboardingSheet` (`63/63 passed`).
+- **Stage 9. Status Dashboard: Readiness Chart, Sleep & Recovery (`a27afb8`)** — Apple Health sleep (`sleepAnalysis` with interval deduplication), HRV (`SDNN`), and resting HR sync, `StatusAnalytics.readinessAssessment` (`0–100`), and 7-day `Swift Charts` `AthleteReadinessChartCard` on `StatusView` (`66/66 passed`).
 
 ## Stage 4. Production Readiness (Partial)
 - [ ] Verify live field UX on physical iPhone (silent switch behavior for voice/tone audio start, large `PhotosUI` videos in jumps and sprints, `HealthKit` permission sheet, comma decimal keyboard). Automated verification completed: build, code signing, installation, and cold launch on `iPhone Петро` (iPhone 15 Pro Max, iOS 27.2.1) with `HealthKit` entitlement and zero SwiftData migration or UIKit console errors; manual field scenarios remain.
 - [x] Verify 100% offline operation (Airplane Mode): audited zero network calls and `ModelConfiguration(cloudKitDatabase: .none)` across all containers.
 - [x] Run full regression test suite (`48/48 passed`, `0 errors, 0 warnings`) and simulator launch checks.
 
-## Stage 9. Status Dashboard: Readiness Chart, Sleep, and Recovery (Apple Health) (Completed)
-- [x] **Athlete readiness diagram on `StatusView`:** added `AthleteReadinessChartCard` (`Swift Charts` 7-day readiness curve and sleep duration bar chart) and multi-factor `StatusAnalytics.readinessAssessment` combining Apple Health sleep (`sleepAnalysis` with overlapping-interval deduplication), HRV (`heartRateVariabilitySDNN`), resting heart rate (`restingHeartRate`), CMJ `CNS` readiness, and 72-hour training load balance (`66/66 passed`).
-
-## Stage 10. Apple Watch Integration (watchOS App)
-- [ ] **Companion watchOS app:** add a standalone/companion Apple Watch app capable of viewing the active workout and marking sets completed in sync with the iPhone.
+## Stage 10. Apple Watch Integration (watchOS App) (Completed)
+- [x] **Companion & standalone watchOS app (`Training tracker Watch App` / `TrainingAppWatch/`):** added a `watchOS 10.0+` target embedded into the iOS app (`WKRunsIndependentlyOfCompanionApp = YES`) with live active-workout timer, exercise/set completion checklist (`WatchActiveWorkoutView`, `WatchExerciseSetsView`), standalone quick-workout fallback, and bidirectional local `WatchConnectivity` sync (`PhoneWatchWorkoutSyncService`, `AppleWatchConnectivityTransport`, `WatchSessionClient`, `WatchWorkoutStore`; `68/68 passed`).
 
 ## Stage 11. Workout Builder Compactness, Unified Sprint Input, and Assistant Prompt Analysis
 - [ ] **Inline manual sprint mode (`SprintMeasurementMode`):** move manual sprint entry out of the separate toolbar sheet and into the `SprintMeasurementMode` segmented picker (`Ручний` / `Секундомір` / `Відео`) inside `SprintView`, matching the 3-mode UX in `AddJumpRecordView`.

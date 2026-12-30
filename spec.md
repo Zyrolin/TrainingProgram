@@ -66,6 +66,13 @@
   - **100% on-device execution:** uses Apple `FoundationModels` (`SystemLanguageModel` / `LanguageModelSession` with `@Generable` structured outputs via `if #available(iOS 26.0, *)` while preserving the `iOS 17.0` deployment target) when Apple Intelligence is available on device, and seamlessly falls back to `DeterministicTrainingAssistantEngine` powered by `ExerciseCatalog` and local training analytics on unsupported devices.
   - Saves generated workout plans directly as standard SwiftData `Template` entities (`savePlanAsTemplate`) with cloned `Exercise` records and historical working-weight prefill, and supports 1-tap insertion of suggested exercises or generated plans into the active workout builder. *(Strict prompt intent classification so templates are returned only when explicitly requested: Planned — Stage 11.)*
 
+### 2.6. Apple Watch Companion & Standalone App (`TrainingAppWatch/`, `PhoneWatchWorkoutSyncService`)
+- **Purpose:** wrist-based view of the active strength workout with live elapsed timer and bidirectional set-completion syncing with the iPhone via local `WatchConnectivity`.
+- **Implemented capabilities:**
+  - Displays the active workout title, live elapsed timer, overall set/exercise progress bar, and per-exercise set prescriptions (`WatchActiveWorkoutView`, `WatchExerciseSetsView`).
+  - Marking individual sets or an entire exercise completed on Apple Watch triggers wrist haptics and syncs immediately (or via queued local `transferUserInfo` when iPhone is locked) to `AddWorkoutView` on iPhone; edits and checkbox toggles on iPhone update the Watch automatically.
+  - Supports a standalone quick-workout checklist on Apple Watch (`WKRunsIndependentlyOfCompanionApp = YES`) when training without the iPhone nearby.
+
 ## 3. Non-Functional Requirements and Data Guarantees
 - **Localization:** Ukrainian user interface accepting both comma (`,`) and dot (`.`) decimal separators. *(Ukrainian + English interface with extensible multi-language architecture: Planned — Stage 12.)*
 - **Offline and privacy:** fully functional without internet access (including Airplane Mode). Zero network requests, backend servers, user accounts, or `CloudKit`: all records, profile data, built-in exercises, and custom exercises stay strictly on device.

@@ -5,7 +5,7 @@
 Updated: 2026-12-30
 
 ## Current Status
-Completed **Stage 1**, **Stage 2**, **Stage 3 (3.1–3.5)**, automated checks of **Stage 4**, **Stage 5 (5.1–5.3)**, **Stage 6**, **Stage 7**, **Stage 8**, and **Stage 9 (Status Dashboard: Readiness Chart, Sleep, and Recovery)**. The project compiles with **0 errors, 0 warnings** and passes all unit tests (**`66/66 passed`**). Next step — **Stage 10 (Apple Watch Integration)** or **Stage 11 (Workout Builder Compactness, Unified Sprint Input & Assistant Prompt Analysis)**.
+Completed **Stage 1**, **Stage 2**, **Stage 3 (3.1–3.5)**, automated checks of **Stage 4**, **Stage 5 (5.1–5.3)**, **Stage 6**, **Stage 7**, **Stage 8**, **Stage 9**, and **Stage 10 (Apple Watch Integration)**. Both `iOS` (`17.0+`) and `watchOS` (`10.0+`) targets compile with **0 errors, 0 warnings** and pass all unit tests (**`68/68 passed`**). Next step — **Stage 11 (Workout Builder Compactness, Unified Sprint Input & Assistant Prompt Analysis)**.
 
 ## Completed Milestones (Key Commits)
 - `edda098`, `235fe86` — baseline MVP (workouts, jumps, lists).
@@ -27,13 +27,13 @@ Completed **Stage 1**, **Stage 2**, **Stage 3 (3.1–3.5)**, automated checks of
 - `6638772` — completed Stage 5.2 (5-tab navigation with `StatusView`, toolbar `ProfileView`, centralized history in `ProgressDashboardView`, `BackupMenuButton`, and `AutoBackupService`; `51/51 passed`).
 - Stage 5.3 — removed free-text exercise name input in favor of catalog selection, added `WorkoutDraftSet` and per-set `setWeights`/`setReps` on `Exercise` with lightweight migration, repeat-workout menu, and automatic history prefill (`55/55 passed`).
 - `ad98eb0` — completed Stage 6 (`EquipmentType` & `ExerciseMeasurementType`), Stage 7 (100% offline Ukrainian training assistant with `FoundationModels` `iOS 26+` + `DeterministicTrainingAssistantEngine` fallback and `Template` persistence), and Stage 8 (cascading set weights, workout-level tonnage only, `ActiveWorkoutTracker` live timer + Apple Health live workout session with `WorkoutHealthActivityType`, set completion checkboxes, and scrollable `HealthKitOnboardingSheet`; `63/63 passed`).
-- Stage 9 — added Apple Health sleep (`sleepAnalysis` with interval deduplication), HRV (`heartRateVariabilitySDNN`), and resting heart rate (`restingHeartRate`) recovery sync, multi-factor `StatusAnalytics.readinessAssessment` (`0–100`), and 7-day `Swift Charts` `AthleteReadinessChartCard` on `StatusView` (`66/66 passed`).
+- `a27afb8` — completed Stage 9: added Apple Health sleep (`sleepAnalysis` with interval deduplication), HRV (`heartRateVariabilitySDNN`), and resting heart rate (`restingHeartRate`) recovery sync, multi-factor `StatusAnalytics.readinessAssessment` (`0–100`), and 7-day `Swift Charts` `AthleteReadinessChartCard` on `StatusView` (`66/66 passed`).
+- Stage 10 — added `Training tracker Watch App` (`watchOS 10.0+`, `TrainingAppWatch/`), embedded Watch bundle in iOS target, wrist workout checklist & standalone mode (`WatchActiveWorkoutView`, `WatchExerciseSetsView`, `WatchWorkoutStore`), and bidirectional local `WatchConnectivity` sync with `AddWorkoutView` (`PhoneWatchWorkoutSyncService`; `68/68 passed`).
 
 ## Known Technical Debt / Open Bugs
 - No open critical bugs.
 
 ## Next Steps
-1. **Stage 10 — Apple Watch App (Current):** companion watchOS workout view & set completion sync.
-2. **Stage 11 — Workout Builder Compactness, Unified Sprint Input & Assistant Prompt Analysis:** inline manual sprint mode like jumps, prompt intent classification before returning templates, remove previous-exercise chips, rename picker button to `"Обрати вправу"`, merge `"Нове тренування"` + `"Додати вправу"`, compact repeat-workout & add-template controls.
-3. **Stage 12 — Multi-Language Interface (`uk` + `en` + extensible):** Ukrainian and English UI + extensible localization architecture and schema-safe localized catalog/enums.
-4. **Stage 4 (remaining manual check):** live field verification on physical iPhone.
+1. **Stage 11 — Workout Builder Compactness, Unified Sprint Input & Assistant Prompt Analysis (Current):** inline manual sprint mode like jumps, prompt intent classification before returning templates, remove previous-exercise chips, rename picker button to `"Обрати вправу"`, merge `"Нове тренування"` + `"Додати вправу"`, compact repeat-workout & add-template controls.
+2. **Stage 12 — Multi-Language Interface (`uk` + `en` + extensible):** Ukrainian and English UI + extensible localization architecture and schema-safe localized catalog/enums.
+3. **Stage 4 (remaining manual check):** live field verification on physical iPhone.
