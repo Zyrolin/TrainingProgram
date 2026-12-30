@@ -4,12 +4,19 @@ import SwiftUI
 
 /// Головна вкладка «Стан»: огляд поточного стану атлета (ЦНС, EUR, PR, остання активність).
 struct StatusView: View {
+    @Environment(HealthKitService.self) private var envHealthKitService: HealthKitService?
+
     @Query(sort: \WorkoutRecord.date, order: .reverse) private var workouts: [WorkoutRecord]
     @Query(sort: \JumpRecord.date, order: .reverse) private var jumpRecords: [JumpRecord]
     @Query(sort: \SprintRecord.date, order: .reverse) private var sprintRecords: [SprintRecord]
     @Query private var profiles: [AthleteProfile]
 
+    @State private var fallbackHealthKitService = HealthKitService()
     @State private var showAssistant = false
+
+    private var activeHealthKitService: HealthKitService {
+        envHealthKitService ?? fallbackHealthKitService
+    }
 
     private var currentProfile: AthleteProfile? {
         profiles.first
@@ -33,6 +40,15 @@ struct StatusView: View {
 
     private var eurSummary: EURSummary? {
         JumpAnalytics.eccentricUtilizationRatio(from: jumpRecords)
+    }
+
+    private var readinessAssessment: AthleteReadinessAssessment {
+        StatusAnalytics.readinessAssessment(
+            workouts: workouts,
+            jumps: jumpRecords,
+            sprints: sprintRecords,
+            recoverySnapshot: activeHealthKitService.recoverySnapshot
+        )
     }
 
     private var jumpPRsByID: [String: JumpRecord] {
@@ -65,6 +81,11 @@ struct StatusView: View {
                 }
             }
             .profileToolbar()
+            .task {
+                if activeHealthKitService.isAutoSyncEnabled && activeHealthKitService.recoverySnapshot == nil {
+                    _ = await activeHealthKitService.refreshRecoveryMetrics()
+                }
+            }
             .sheet(isPresented: $showAssistant) {
                 TrainingAssistantView()
             }
@@ -139,7 +160,18 @@ struct StatusView: View {
     }
 
     private var readinessSection: some View {
-        Section("Готовність") {
+        Section("Готовність та відновлення") {
+            AthleteReadinessChartCard(
+                assessment: readinessAssessment,
+                isHealthKitAvailable: activeHealthKitService.isAvailable,
+                isSyncing: activeHealthKitService.isSyncing,
+                onRefreshHealthKit: {
+                    let service = activeHealthKitService
+                    Task {
+                        _ = await service.refreshRecoveryMetrics(requestAuthorizationIfNeeded: true)
+                    }
+                }
+            )
             CNSReadinessCard(readiness: cnsReadiness)
             if let eur = eurSummary {
                 EURSummaryCard(eur: eur)

@@ -30,9 +30,13 @@ protocol HealthKitStoreProtocol {
         exerciseCount: Int
     ) async throws
     func discardLiveWorkout()
+    func fetchRecoverySnapshot(days: Int, now: Date) async throws -> HealthKitRecoverySnapshot
 }
 
 extension HealthKitStoreProtocol {
+    func fetchRecoverySnapshot(days: Int, now: Date) async throws -> HealthKitRecoverySnapshot {
+        .empty(now: now)
+    }
     func saveStrengthWorkout(
         name: String,
         startDate: Date,

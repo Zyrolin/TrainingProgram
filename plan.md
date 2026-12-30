@@ -7,35 +7,32 @@
 - **Stage 2. Stabilization & Audit** — Reorganized `Models/` & `Views/`, removed stub, cleaned `AthleteProfile` migration, updated `.gitignore`/docs (`18/18 passed`).
 - **Stage 3 (3.1–3.5). Core Features** — Multi-exercise builder & edit views, sprint split/velocity analytics & `EUR`, bundled 53-exercise `BuiltInExercises.json` + local `CustomExercise`, protocol-oriented `JumpProtocol` / `RSIMeasurableJump` / `JumpRegistry`, shared `SprintStopwatch` & `VideoFrameScrubber`, sprint video timing, `AthleteProfile`, `HealthKit`, local JSON/CSV backup (`45/45 passed`).
 - **Stage 5 (5.1–5.3). HealthKit Fixes, Navigation & Builder Overhaul** — `HealthKit` privacy keys + onboarding + post-workout export, 5-tab nav starting on `Стан` (`StatusView`), modal `ProfileView` via `.profileToolbar()`, centralized history & `AutoBackupService` (weekly JSON, max 5 files), catalog-only picker with per-set `setWeights`/`setReps` & history prefill (`55/55 passed`).
+- **Stage 6. Exercise Types: Equipment & Measurement Units** — `EquipmentType` + `ExerciseMeasurementType` valid combinations, `BuiltInExercises.json`, `CustomExercise` & `Exercise` optional raw-value migration columns, equipment catalog filter, adaptive set inputs, weighted-only tonnage, unit-aware progress charts, JSON/CSV backup (`58/58 passed`).
+- **Stage 7. Offline Training Assistant (Chatbot)** — 100% on-device Ukrainian coaching chat (`TrainingAssistantView`, `TrainingAssistantService`) using Apple `FoundationModels` (`iOS 26+`) with deterministic `ExerciseCatalog` fallback, session complementation, and `Template` plan saving (`63/63 passed`).
+- **Stage 8. Active Workout Session, Set UX & Apple Health Refinements** — Cascading per-set weight updates, workout-level tonnage only, live `ActiveWorkoutTracker` timer + Apple Health live workout builder, configurable `WorkoutHealthActivityType`, set completion checkboxes & completed-row highlight, scrollable `HealthKitOnboardingSheet` (`63/63 passed`).
 
 ## Stage 4. Production Readiness (Partial)
 - [ ] Verify live field UX on physical iPhone (silent switch behavior for voice/tone audio start, large `PhotosUI` videos in jumps and sprints, `HealthKit` permission sheet, comma decimal keyboard). Automated verification completed: build, code signing, installation, and cold launch on `iPhone Петро` (iPhone 15 Pro Max, iOS 27.2.1) with `HealthKit` entitlement and zero SwiftData migration or UIKit console errors; manual field scenarios remain.
 - [x] Verify 100% offline operation (Airplane Mode): audited zero network calls and `ModelConfiguration(cloudKitDatabase: .none)` across all containers.
 - [x] Run full regression test suite (`48/48 passed`, `0 errors, 0 warnings`) and simulator launch checks.
 
-## Stage 6. Exercise Types: Equipment and Measurement Units (Completed)
-- [x] Added **equipment type** (`EquipmentType`: barbell, dumbbells, kettlebell, machine, cable/crossover, bodyweight, resistance band, medicine ball, sled/athletic gear) and **measurement type** (`ExerciseMeasurementType`: kg × reps, reps only, seconds/hold duration, kg × seconds, meters/distance, kg × meters) with valid combinations.
-- [x] Extended `BuiltInExercises.json` / `CatalogExerciseItem`, `CustomExercise`, and `Exercise` with new fields (`Optional` raw-value columns for lightweight SwiftData migration), and added an equipment filter in `ExerciseCatalogPickerView`.
-- [x] Adapted set input UI (`ExerciseBuilderSectionContent`, `DraftExerciseEditorRow`) to each measurement type, calculated tonnage strictly for weighted exercises, updated progress charts (`ProgressDashboardView`), JSON/CSV backups (`LocalBackupService`), and unit tests (`58/58 passed`).
-
-## Stage 7. Offline Training Assistant (Chatbot) (Completed)
-- [x] On-device chat assistant (`TrainingAssistantView`, `TrainingAssistantService`) with read access to local workout, jump (`CNS`, `EUR`, `RSI`), sprint, and custom-exercise history that recommends foundational exercises, suggests additions to an active session, and generates workout plans/templates automatically.
-- [x] Strictly on-device (no network or servers): integrated Apple `FoundationModels` (`SystemLanguageModel` / `LanguageModelSession` with `@Generable` structured payloads via `if #available(iOS 26.0, *)` while keeping deployment target `17.0`) with deterministic rule/heuristic fallback (`DeterministicTrainingAssistantEngine`) based on `ExerciseCatalog` for unsupported devices (`63/63 passed`).
-- [x] Save generated workout plans as standard `Template` records (`savePlanAsTemplate`) and load plans/exercises directly into the workout builder.
-
-## Stage 8. Active Workout Session, Set UX, and Apple Health Refinements
-- [ ] **Cascading weight updates across sets:** changing weight in any set (e.g., set 2) automatically updates the weight in all subsequent sets of that exercise.
-- [ ] **Workout-level tonnage only:** remove per-exercise tonnage labels during active workout editing, keeping only overall workout tonnage.
-- [ ] **Active workout timer + Apple Health session:** allow starting an active workout timer alongside an Apple Health workout session (defaulting to `functionalStrengthTraining` or user-selected activity type).
-- [ ] **Configurable Apple Health workout activity type:** allow choosing the `HKWorkoutActivityType` (`WorkoutHealthActivityType`) used when recording workouts to Apple Health.
-- [ ] **Set completion checkboxes and completed-exercise highlight:** add completion checkboxes next to each set and highlight the exercise card once all sets are completed.
-- [ ] **Fix `HealthKitOnboardingSheet` layout:** ensure scrolling and proper `presentationDetents` so text is never clipped on first launch.
-
-## Stage 9. Status Dashboard: Readiness Chart, Sleep, and Recovery (Apple Health)
-- [ ] **Athlete readiness diagram on `StatusView`:** add a visual readiness/condition chart incorporating sleep and recovery data from Apple Health (`HealthKit`).
+## Stage 9. Status Dashboard: Readiness Chart, Sleep, and Recovery (Apple Health) (Completed)
+- [x] **Athlete readiness diagram on `StatusView`:** added `AthleteReadinessChartCard` (`Swift Charts` 7-day readiness curve and sleep duration bar chart) and multi-factor `StatusAnalytics.readinessAssessment` combining Apple Health sleep (`sleepAnalysis` with overlapping-interval deduplication), HRV (`heartRateVariabilitySDNN`), resting heart rate (`restingHeartRate`), CMJ `CNS` readiness, and 72-hour training load balance (`66/66 passed`).
 
 ## Stage 10. Apple Watch Integration (watchOS App)
 - [ ] **Companion watchOS app:** add a standalone/companion Apple Watch app capable of viewing the active workout and marking sets completed in sync with the iPhone.
+
+## Stage 11. Workout Builder Compactness, Unified Sprint Input, and Assistant Prompt Analysis
+- [ ] **Inline manual sprint mode (`SprintMeasurementMode`):** move manual sprint entry out of the separate toolbar sheet and into the `SprintMeasurementMode` segmented picker (`Ручний` / `Секундомір` / `Відео`) inside `SprintView`, matching the 3-mode UX in `AddJumpRecordView`.
+- [ ] **Assistant prompt intent analysis:** analyze/classify user prompts in `FoundationModelsAssistantEngine` and `DeterministicTrainingAssistantEngine` before generating structured output so a workout template/plan (`AssistantWorkoutPlan`) is returned **only** when the user explicitly asks for a plan/program/template — not after every prompt.
+- [ ] **Remove previous-exercise chips from exercise builder:** remove the horizontal `quickSuggestions` row of previously executed exercises from `ExerciseBuilderSectionContent`.
+- [ ] **Rename exercise picker button:** change `"Обрати вправу з бази"` to `"Обрати вправу"` in `ExerciseBuilderSectionContent` (and related validation messages).
+- [ ] **Merge `"Нове тренування"` and `"Додати вправу"` sections:** combine the workout name input and `ExerciseBuilderSectionContent` in `AddWorkoutView` into a single `"Нове тренування"` section.
+- [ ] **Compact repeat-workout and add-template controls:** redesign `templatesSection` in `AddWorkoutView` so `"Повторити виконане тренування"` and `"Додати шаблон"` (along with template actions) use a compact layout instead of tall stacked full-width rows.
+
+## Stage 12. Multi-Language Interface (Ukrainian, English, and Extensible Localization)
+- [ ] **Extensible localization architecture (`uk` + `en` + future languages):** support both **Ukrainian** and **English** across the entire UI (with system locale support, optional in-app language switcher, and String Catalog / localization table structure that allows adding new languages without changing view or service code).
+- [ ] **Schema-safe localized labels and exercise catalog:** localize enum display titles, alerts, chart axes, assistant replies, and built-in exercise catalog names/aliases while preserving persisted SwiftData `@Model` fields and `Codable` `rawValue`s for backward compatibility.
 
 ## Task Workflow
 1. Cross-check requirements against `spec.md` and rules in `AGENTS.md`.

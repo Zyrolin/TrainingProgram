@@ -694,6 +694,192 @@ struct ProfileHealthAndBackupTests {
         #expect(!duplicateAttempt)
         #expect(mockStore.savedWorkoutNames.count == 1)
     }
+
+    @Test func sleepIntervalMergingDeduplicatesOverlappingAppleWatchAndPhoneSamples() {
+        let base = Date(timeIntervalSince1970: 1_760_000_000)
+        let hour: TimeInterval = 3600
+
+        // Перекривні сегменти сну з Apple Watch та iPhone за одну ніч:
+        // [00:00..04:00], [02:00..06:30], вкладений [03:00..03:30] -> разом 6.5 год
+        // плюс окремий ранковий досип [07:00..08:00] -> +1.0 год = 7.5 год
+        let intervals: [(start: Date, end: Date)] = [
+            (base.addingTimeInterval(2 * hour), base.addingTimeInterval(6.5 * hour)),
+            (base, base.addingTimeInterval(4 * hour)),
+            (base.addingTimeInterval(3 * hour), base.addingTimeInterval(3.5 * hour)),
+            (base.addingTimeInterval(7 * hour), base.addingTimeInterval(8 * hour)),
+            (base.addingTimeInterval(5 * hour), base.addingTimeInterval(5 * hour)) // нульовий
+        ]
+
+        let mergedHours = AppleHealthStoreAdapter.mergeAndSumDurationHours(intervals)
+        #expect(abs(mergedHours - 7.5) < 0.001)
+        #expect(AppleHealthStoreAdapter.mergeAndSumDurationHours([]) == 0)
+    }
+
+    @Test func healthKitServiceRefreshesSleepAndRecoverySnapshotAutomaticallyAndOnDemand() async throws {
+        let container = try makeInMemoryContainer()
+        let context = container.mainContext
+        let suiteName = "RecoverySyncTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let calendar = Calendar.current
+        let now = Date()
+        let today = calendar.startOfDay(for: now)
+        let yesterday = try #require(calendar.date(byAdding: .day, value: -1, to: today))
+
+        let expectedSnapshot = HealthKitRecoverySnapshot(
+            dailyMetrics: [
+                DailyHealthRecoveryMetrics(
+                    date: yesterday,
+                    sleepHours: 7.4,
+                    deepAndRemHours: 2.0,
+                    hrvSDNNms: 61.0,
+                    restingHeartRateBpm: 54.0
+                ),
+                DailyHealthRecoveryMetrics(
+                    date: today,
+                    sleepHours: 8.1,
+                    deepAndRemHours: 2.5,
+                    hrvSDNNms: 66.0,
+                    restingHeartRateBpm: 52.0
+                )
+            ],
+            baselineHRVms: 58.0,
+            baselineRestingHRBpm: 55.0,
+            fetchedAt: now
+        )
+
+        let mockStore = MockHealthKitStore(
+            isHealthDataAvailable: true,
+            latestHeightCm: 183.0,
+            latestBodyMassKg: 79.0,
+            recoverySnapshot: expectedSnapshot
+        )
+        let service = HealthKitService(store: mockStore, userDefaults: defaults)
+
+        _ = await service.connectAndEnableAutoSync(existingProfile: nil, in: context, now: now)
+        #expect(mockStore.fetchRecoverySnapshotCallCount == 1)
+        #expect(service.recoverySnapshot?.latestSleepHours == 8.1)
+        #expect(service.recoverySnapshot?.latestHRVms == 66.0)
+        #expect(service.recoverySnapshot?.latestRestingHRBpm == 52.0)
+
+        let manualSnapshot = await service.refreshRecoveryMetrics(
+            days: 7,
+            requestAuthorizationIfNeeded: true,
+            now: now
+        )
+        #expect(manualSnapshot == expectedSnapshot)
+        #expect(mockStore.fetchRecoverySnapshotCallCount == 2)
+    }
+
+    @Test func readinessAssessmentCombinesSleepHRVRestingHRCNSAndLoadWithGracefulOfflineFallback() throws {
+        let calendar = Calendar.current
+        let now = Date()
+        let today = calendar.startOfDay(for: now)
+        let day: TimeInterval = 86_400
+
+        // 1) Висока готовність: якісний сон 8.2 год, висока ВСР, низька ЧСС спокою та позитивний CMJ
+        var optimalMetrics: [DailyHealthRecoveryMetrics] = []
+        for offset in (-6)...0 {
+            let d = try #require(calendar.date(byAdding: .day, value: offset, to: today))
+            optimalMetrics.append(
+                DailyHealthRecoveryMetrics(
+                    date: d,
+                    sleepHours: 8.2,
+                    deepAndRemHours: 2.5,
+                    hrvSDNNms: 70.0,
+                    restingHeartRateBpm: 50.0
+                )
+            )
+        }
+        let optimalRecovery = HealthKitRecoverySnapshot(
+            dailyMetrics: optimalMetrics,
+            baselineHRVms: 58.0,
+            baselineRestingHRBpm: 55.0,
+            fetchedAt: now
+        )
+        let freshJumps = [
+            JumpRecord(date: today.addingTimeInterval(-10 * day), height: 50.0, type: .contermovementJump),
+            JumpRecord(date: today.addingTimeInterval(-5 * day), height: 50.0, type: .contermovementJump),
+            JumpRecord(date: today.addingTimeInterval(3600), height: 53.0, type: .contermovementJump)
+        ]
+
+        let highAssessment = StatusAnalytics.readinessAssessment(
+            workouts: [],
+            jumps: freshJumps,
+            sprints: [],
+            recoverySnapshot: optimalRecovery,
+            days: 7,
+            now: now,
+            calendar: calendar
+        )
+        #expect(highAssessment.dailyPoints.count == 7)
+        #expect(highAssessment.hasHealthKitRecoveryData)
+        #expect(highAssessment.hasSleepSeries)
+        #expect(highAssessment.overallScore >= 85)
+        #expect(highAssessment.level == .high)
+
+        // 2) Виснаження: недосип 4.3 год, просідання ВСР, підвищена ЧСС спокою, спад CMJ і щільне навантаження за 72 год
+        let strainedMetrics = [
+            DailyHealthRecoveryMetrics(
+                date: today,
+                sleepHours: 4.3,
+                deepAndRemHours: 0.6,
+                hrvSDNNms: 36.0,
+                restingHeartRateBpm: 67.0
+            )
+        ]
+        let strainedRecovery = HealthKitRecoverySnapshot(
+            dailyMetrics: strainedMetrics,
+            baselineHRVms: 58.0,
+            baselineRestingHRBpm: 55.0,
+            fetchedAt: now
+        )
+        let fatiguedJumps = [
+            JumpRecord(date: today.addingTimeInterval(-8 * day), height: 52.0, type: .contermovementJump),
+            JumpRecord(date: today.addingTimeInterval(-2 * day), height: 52.0, type: .contermovementJump),
+            JumpRecord(date: today.addingTimeInterval(3600), height: 45.0, type: .contermovementJump)
+        ]
+        let heavyWorkouts = (1...3).map { offset in
+            WorkoutRecord(
+                exercises: [Exercise(exerciseName: "Присідання зі штангою на спині", weight: 130, sets: 5, reps: 5)],
+                date: today.addingTimeInterval(-Double(offset) * day + 3600),
+                name: "Важке силове \(offset)"
+            )
+        }
+        let heavySprints = [
+            SprintRecord(date: today.addingTimeInterval(-1 * day + 7200), distance: 60, time: 7.40),
+            SprintRecord(date: today.addingTimeInterval(-2 * day + 7200), distance: 60, time: 7.45)
+        ]
+
+        let fatiguedAssessment = StatusAnalytics.readinessAssessment(
+            workouts: heavyWorkouts,
+            jumps: fatiguedJumps,
+            sprints: heavySprints,
+            recoverySnapshot: strainedRecovery,
+            days: 7,
+            now: now,
+            calendar: calendar
+        )
+        #expect(fatiguedAssessment.overallScore < 55)
+        #expect(fatiguedAssessment.level == .reduced || fatiguedAssessment.level == .low)
+
+        // 3) Офлайн без Apple Health (recoverySnapshot == nil) все одно будує 7-денний ряд без штрафу за відсутні сенсори
+        let offlineAssessment = StatusAnalytics.readinessAssessment(
+            workouts: [],
+            jumps: freshJumps,
+            sprints: [],
+            recoverySnapshot: nil,
+            days: 7,
+            now: now,
+            calendar: calendar
+        )
+        #expect(offlineAssessment.dailyPoints.count == 7)
+        #expect(!offlineAssessment.hasHealthKitRecoveryData)
+        #expect(offlineAssessment.sleepComponentScore == nil)
+        #expect(offlineAssessment.recoveryComponentScore == nil)
+        #expect(offlineAssessment.overallScore >= 80)
+    }
 }
 
 @MainActor
@@ -709,15 +895,19 @@ private final class MockHealthKitStore: HealthKitStoreProtocol {
     var savedWorkoutActivityTypes: [WorkoutHealthActivityType] = []
     var liveStartedActivityTypes: [WorkoutHealthActivityType] = []
     var liveDiscardedCount = 0
+    var recoverySnapshot: HealthKitRecoverySnapshot?
+    var fetchRecoverySnapshotCallCount = 0
 
     init(
         isHealthDataAvailable: Bool,
         latestHeightCm: Double? = nil,
-        latestBodyMassKg: Double? = nil
+        latestBodyMassKg: Double? = nil,
+        recoverySnapshot: HealthKitRecoverySnapshot? = nil
     ) {
         self.isHealthDataAvailable = isHealthDataAvailable
         self.latestHeightCm = latestHeightCm
         self.latestBodyMassKg = latestBodyMassKg
+        self.recoverySnapshot = recoverySnapshot
     }
 
     func requestAuthorization() async throws {
@@ -773,6 +963,11 @@ private final class MockHealthKitStore: HealthKitStoreProtocol {
 
     func discardLiveWorkout() {
         liveDiscardedCount += 1
+    }
+
+    func fetchRecoverySnapshot(days: Int, now: Date) async throws -> HealthKitRecoverySnapshot {
+        fetchRecoverySnapshotCallCount += 1
+        return recoverySnapshot ?? .empty(now: now)
     }
 }
 

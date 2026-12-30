@@ -18,6 +18,7 @@ final class HealthKitService {
     var hasCompletedOnboarding: Bool
     var isAutoSyncEnabled: Bool
     private(set) var isLiveWorkoutRunningInHealth: Bool = false
+    private(set) var recoverySnapshot: HealthKitRecoverySnapshot?
 
     init(
         store: (any HealthKitStoreProtocol)? = nil,
@@ -63,6 +64,8 @@ final class HealthKitService {
         )
         if isErrorStatus {
             persistAutoSyncEnabled(false)
+        } else {
+            _ = await refreshRecoveryMetrics(now: now)
         }
         return snapshot
     }
@@ -106,12 +109,51 @@ final class HealthKitService {
             return nil
         }
         let existingProfile = (try? modelContext.fetch(FetchDescriptor<AthleteProfile>()))?.first
-        return await syncAnthropometry(
+        let snapshot = await syncAnthropometry(
             into: existingProfile,
             in: modelContext,
             quietWhenEmpty: true,
             now: now
         )
+        _ = await refreshRecoveryMetrics(now: now)
+        return snapshot
+    }
+
+    /// Оновлює 7-денний знімок сну та відновлення (ВСР / ЧСС спокою) з Apple Здоров'я для діаграми готовності на вкладці «Стан».
+    @discardableResult
+    func refreshRecoveryMetrics(
+        days: Int = 7,
+        requestAuthorizationIfNeeded: Bool = false,
+        now: Date = Date()
+    ) async -> HealthKitRecoverySnapshot? {
+        guard store.isHealthDataAvailable else {
+            return nil
+        }
+
+        if requestAuthorizationIfNeeded {
+            isSyncing = true
+        }
+        defer {
+            if requestAuthorizationIfNeeded {
+                isSyncing = false
+            }
+        }
+
+        do {
+            if requestAuthorizationIfNeeded {
+                markOnboardingCompleted()
+                try await store.requestAuthorization()
+            }
+            let snapshot = try await store.fetchRecoverySnapshot(days: days, now: now)
+            self.recoverySnapshot = snapshot
+            return snapshot
+        } catch {
+            if requestAuthorizationIfNeeded {
+                statusMessage = "Не вдалося отримати дані сну та відновлення: \(error.localizedDescription)"
+                isErrorStatus = true
+            }
+            return nil
+        }
     }
 
     /// Підтягує останні значення зросту (см) та ваги (кг) із локального Apple Health у `AthleteProfile`.

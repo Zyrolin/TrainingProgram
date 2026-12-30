@@ -312,7 +312,7 @@
 				DEVELOPMENT_TEAM = S6PJB42RAN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Доступ до Apple Здоров'я потрібен для автоматичного підтягування вашого зросту та ваги тіла у профіль атлета.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Доступ до Apple Здоров'я потрібен для автоматичного підтягування вашого зросту, ваги тіла, сну та показників відновлення (ВСР і пульсу спокою).";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Доступ на запис в Apple Здоров'я потрібен для збереження завершених силових тренувань та оновлення даних профілю.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Доступ до фотогалереї потрібен для вибору відео стрибків і спринтів та покадрового аналізу.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -350,7 +350,7 @@
 				DEVELOPMENT_TEAM = S6PJB42RAN;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_NSHealthShareUsageDescription = "Доступ до Apple Здоров'я потрібен для автоматичного підтягування вашого зросту та ваги тіла у профіль атлета.";
+				INFOPLIST_KEY_NSHealthShareUsageDescription = "Доступ до Apple Здоров'я потрібен для автоматичного підтягування вашого зросту, ваги тіла, сну та показників відновлення (ВСР і пульсу спокою).";
 				INFOPLIST_KEY_NSHealthUpdateUsageDescription = "Доступ на запис в Apple Здоров'я потрібен для збереження завершених силових тренувань та оновлення даних профілю.";
 				INFOPLIST_KEY_NSPhotoLibraryUsageDescription = "Доступ до фотогалереї потрібен для вибору відео стрибків і спринтів та покадрового аналізу.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
