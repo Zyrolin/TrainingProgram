@@ -15,6 +15,25 @@ final class AppleHealthStoreAdapter: HealthKitStoreProtocol {
         HKHealthStore.isHealthDataAvailable()
     }
 
+    private var shareSampleTypes: Set<HKSampleType> {
+        [
+            HKQuantityType(.bodyMass),
+            HKQuantityType(.height),
+            HKObjectType.workoutType()
+        ]
+    }
+
+    private var readObjectTypes: Set<HKObjectType> {
+        [
+            HKQuantityType(.bodyMass),
+            HKQuantityType(.height),
+            HKObjectType.workoutType(),
+            HKCategoryType(.sleepAnalysis),
+            HKQuantityType(.heartRateVariabilitySDNN),
+            HKQuantityType(.restingHeartRate)
+        ]
+    }
+
     /// Перевіряє наявність обов'язкових ключів приватності в `Info.plist` перед викликом Objective-C API `HKHealthStore`,
     /// щоб унеможливити неперехоплений `NSInvalidArgumentException` (`SIGABRT`).
     static func validateUsageDescriptions(
@@ -67,23 +86,20 @@ final class AppleHealthStoreAdapter: HealthKitStoreProtocol {
         }
     }
 
-    func requestAuthorization() async throws {
-        let bodyMassType = HKQuantityType(.bodyMass)
-        let heightType = HKQuantityType(.height)
-        let workoutType = HKObjectType.workoutType()
-        let sleepType = HKCategoryType(.sleepAnalysis)
-        let hrvType = HKQuantityType(.heartRateVariabilitySDNN)
-        let restingHRType = HKQuantityType(.restingHeartRate)
+    func shouldRequestAuthorization() async -> Bool {
+        guard isHealthDataAvailable else { return false }
+        guard let status = try? await store.statusForAuthorizationRequest(
+            toShare: shareSampleTypes,
+            read: readObjectTypes
+        ) else {
+            return true
+        }
+        return status == .shouldRequest
+    }
 
-        let typesToShare: Set<HKSampleType> = [bodyMassType, heightType, workoutType]
-        let typesToRead: Set<HKObjectType> = [
-            bodyMassType,
-            heightType,
-            workoutType,
-            sleepType,
-            hrvType,
-            restingHRType
-        ]
+    func requestAuthorization() async throws {
+        let typesToShare = shareSampleTypes
+        let typesToRead = readObjectTypes
 
         try Self.validateUsageDescriptions(
             in: Bundle.main.infoDictionary,

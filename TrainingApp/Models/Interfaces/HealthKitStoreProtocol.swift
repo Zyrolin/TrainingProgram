@@ -4,6 +4,7 @@ import Foundation
 protocol HealthKitStoreProtocol {
     var isHealthDataAvailable: Bool { get }
 
+    func shouldRequestAuthorization() async -> Bool
     func requestAuthorization() async throws
     func fetchLatestBodyMassKg() async throws -> Double?
     func fetchLatestHeightCm() async throws -> Double?
@@ -34,6 +35,10 @@ protocol HealthKitStoreProtocol {
 }
 
 extension HealthKitStoreProtocol {
+    func shouldRequestAuthorization() async -> Bool {
+        true
+    }
+
     func fetchRecoverySnapshot(days: Int, now: Date) async throws -> HealthKitRecoverySnapshot {
         .empty(now: now)
     }

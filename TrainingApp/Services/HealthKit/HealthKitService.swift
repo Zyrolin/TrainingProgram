@@ -19,6 +19,8 @@ final class HealthKitService {
     var isAutoSyncEnabled: Bool
     private(set) var isLiveWorkoutRunningInHealth: Bool = false
     private(set) var recoverySnapshot: HealthKitRecoverySnapshot?
+    var recoveryStatusMessage: String?
+    var recoveryRequiresSettingsRedirect: Bool = false
 
     init(
         store: (any HealthKitStoreProtocol)? = nil,
@@ -76,6 +78,8 @@ final class HealthKitService {
         persistAutoSyncEnabled(false)
         isErrorStatus = false
         statusMessage = nil
+        recoveryStatusMessage = nil
+        recoveryRequiresSettingsRedirect = false
     }
 
     /// Вмикає або вимикає автоматичне підтягування зросту й ваги з Apple Здоров'я.
@@ -96,6 +100,8 @@ final class HealthKitService {
             persistAutoSyncEnabled(false)
             isErrorStatus = false
             statusMessage = "Автосинхронізацію вимкнено. Зріст і вагу можна редагувати вручну."
+            recoveryStatusMessage = nil
+            recoveryRequiresSettingsRedirect = false
         }
     }
 
@@ -117,6 +123,63 @@ final class HealthKitService {
         )
         _ = await refreshRecoveryMetrics(now: now)
         return snapshot
+    }
+
+    /// Підключає Apple Здоров'я з вкладки «Стан» (навіть якщо онбординг або системний запит раніше було відхилено),
+    /// вмикає автосинхронізацію, підтягує антропометрію та оновлює дані сну і відновлення.
+    @discardableResult
+    func connectAndRefreshRecovery(
+        existingProfile: AthleteProfile?,
+        in modelContext: ModelContext,
+        now: Date = Date()
+    ) async -> HealthKitRecoverySnapshot? {
+        markOnboardingCompleted()
+
+        guard store.isHealthDataAvailable else {
+            persistAutoSyncEnabled(false)
+            recoveryRequiresSettingsRedirect = false
+            recoveryStatusMessage = "Apple Здоров'я недоступне на цьому пристрої."
+            return nil
+        }
+
+        let willShowSystemPrompt = await store.shouldRequestAuthorization()
+        persistAutoSyncEnabled(true)
+
+        let anthropometry = await syncAnthropometry(
+            into: existingProfile,
+            in: modelContext,
+            quietWhenEmpty: true,
+            now: now
+        )
+        if isErrorStatus {
+            persistAutoSyncEnabled(false)
+            recoveryRequiresSettingsRedirect = false
+            recoveryStatusMessage = statusMessage
+            return nil
+        }
+
+        let recovery = await refreshRecoveryMetrics(
+            days: 7,
+            requestAuthorizationIfNeeded: false,
+            now: now
+        )
+
+        if recovery?.hasAnyData == true {
+            recoveryStatusMessage = nil
+            recoveryRequiresSettingsRedirect = false
+        } else if !willShowSystemPrompt {
+            recoveryRequiresSettingsRedirect = true
+            if anthropometry?.hasAnyValue == true {
+                recoveryStatusMessage = "Зріст і вага доступні, але даних сну чи ВСР за 7 днів немає. Якщо читання сну було вимкнено, увімкніть його в додатку «Здоров'я» (Профіль → Програми → Training tracker)."
+            } else {
+                recoveryStatusMessage = "Якщо ви раніше відхилили доступ до Apple Здоров'я, iOS не показує вікно дозволів повторно. Увімкніть читання даних у додатку «Здоров'я» (Профіль → Програми → Training tracker)."
+            }
+        } else {
+            recoveryRequiresSettingsRedirect = false
+            recoveryStatusMessage = "Apple Здоров'я підключено, але записів сну чи ВСР за останні 7 днів не знайдено (якщо ви не надали дозвіл у системному вікні, увімкніть його в додатку «Здоров'я»)."
+        }
+
+        return recovery
     }
 
     /// Оновлює 7-денний знімок сну та відновлення (ВСР / ЧСС спокою) з Apple Здоров'я для діаграми готовності на вкладці «Стан».
@@ -146,10 +209,15 @@ final class HealthKitService {
             }
             let snapshot = try await store.fetchRecoverySnapshot(days: days, now: now)
             self.recoverySnapshot = snapshot
+            if snapshot.hasAnyData {
+                self.recoveryStatusMessage = nil
+                self.recoveryRequiresSettingsRedirect = false
+            }
             return snapshot
         } catch {
             if requestAuthorizationIfNeeded {
                 statusMessage = "Не вдалося отримати дані сну та відновлення: \(error.localizedDescription)"
+                recoveryStatusMessage = statusMessage
                 isErrorStatus = true
             }
             return nil

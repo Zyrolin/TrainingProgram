@@ -6,8 +6,11 @@ import SwiftUI
 struct AthleteReadinessChartCard: View {
     let assessment: AthleteReadinessAssessment
     let isHealthKitAvailable: Bool
+    let isAutoSyncEnabled: Bool
     let isSyncing: Bool
+    let recoveryStatusMessage: String?
     let onRefreshHealthKit: () -> Void
+    let onOpenHealthAccessSettings: () -> Void
 
     @State private var chartMode: ReadinessChartMode = .readiness
 
@@ -47,25 +50,52 @@ struct AthleteReadinessChartCard: View {
             componentPillsRow
 
             if !assessment.hasHealthKitRecoveryData && isHealthKitAvailable {
-                Button {
-                    onRefreshHealthKit()
-                } label: {
-                    HStack(spacing: 6) {
-                        if isSyncing {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Image(systemName: "heart.text.square.fill")
-                        }
-                        Text("Підтягнути сон і відновлення з Apple Здоров'я")
+                VStack(alignment: .leading, spacing: 8) {
+                    Button {
+                        onRefreshHealthKit()
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isSyncing {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Image(systemName: "heart.text.square.fill")
+                            }
+                            Text(
+                                isAutoSyncEnabled
+                                    ? "Перевірити дані сну та відновлення"
+                                    : "Підтягнути сон і відновлення з Apple Здоров'я"
+                            )
                             .font(.caption.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity)
                     }
-                    .frame(maxWidth: .infinity)
+                    .buttonStyle(.bordered)
+                    .tint(.pink)
+                    .controlSize(.small)
+                    .disabled(isSyncing)
+
+                    if let recoveryStatusMessage, !recoveryStatusMessage.isEmpty {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(recoveryStatusMessage)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            Button {
+                                onOpenHealthAccessSettings()
+                            } label: {
+                                Label("Відкрити додаток «Здоров'я»", systemImage: "arrow.up.forward.app.fill")
+                                    .font(.caption2.weight(.semibold))
+                            }
+                            .buttonStyle(.borderless)
+                            .tint(.pink)
+                        }
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 8))
+                    }
                 }
-                .buttonStyle(.bordered)
-                .tint(.pink)
-                .controlSize(.small)
-                .disabled(isSyncing)
             }
         }
         .padding(.vertical, 6)

@@ -1,9 +1,11 @@
 import Foundation
 import SwiftData
 import SwiftUI
+import UIKit
 
 /// Головна вкладка «Стан»: огляд поточного стану атлета (ЦНС, EUR, PR, остання активність).
 struct StatusView: View {
+    @Environment(\.modelContext) private var modelContext
     @Environment(HealthKitService.self) private var envHealthKitService: HealthKitService?
 
     @Query(sort: \WorkoutRecord.date, order: .reverse) private var workouts: [WorkoutRecord]
@@ -13,6 +15,7 @@ struct StatusView: View {
 
     @State private var fallbackHealthKitService = HealthKitService()
     @State private var showAssistant = false
+    @State private var showHealthPermissionsAlert = false
 
     private var activeHealthKitService: HealthKitService {
         envHealthKitService ?? fallbackHealthKitService
@@ -89,6 +92,20 @@ struct StatusView: View {
             .sheet(isPresented: $showAssistant) {
                 TrainingAssistantView()
             }
+            .alert("Доступ до Apple Здоров'я", isPresented: $showHealthPermissionsAlert) {
+                Button("Відкрити Apple Здоров'я") {
+                    openAppleHealthAppOrSettings()
+                }
+                Button("Параметри додатку") {
+                    openAppSystemSettings()
+                }
+                Button("Скасувати", role: .cancel) {}
+            } message: {
+                Text(
+                    activeHealthKitService.recoveryStatusMessage
+                        ?? "Увімкніть доступ на читання сну та показників відновлення для Training tracker у додатку «Здоров'я» (Профіль → Програми)."
+                )
+            }
         }
     }
 
@@ -164,12 +181,14 @@ struct StatusView: View {
             AthleteReadinessChartCard(
                 assessment: readinessAssessment,
                 isHealthKitAvailable: activeHealthKitService.isAvailable,
+                isAutoSyncEnabled: activeHealthKitService.isAutoSyncEnabled,
                 isSyncing: activeHealthKitService.isSyncing,
+                recoveryStatusMessage: activeHealthKitService.recoveryStatusMessage,
                 onRefreshHealthKit: {
-                    let service = activeHealthKitService
-                    Task {
-                        _ = await service.refreshRecoveryMetrics(requestAuthorizationIfNeeded: true)
-                    }
+                    requestRecoverySyncFromStatus()
+                },
+                onOpenHealthAccessSettings: {
+                    openAppleHealthAppOrSettings()
                 }
             )
             CNSReadinessCard(readiness: cnsReadiness)
@@ -262,6 +281,39 @@ struct StatusView: View {
             return "Привіт, \(name)!"
         }
         return "Привіт!"
+    }
+
+    private func requestRecoverySyncFromStatus() {
+        let service = activeHealthKitService
+        let existingProfile = currentProfile
+        Task {
+            _ = await service.connectAndRefreshRecovery(
+                existingProfile: existingProfile,
+                in: modelContext
+            )
+            if service.recoveryRequiresSettingsRedirect {
+                showHealthPermissionsAlert = true
+            }
+        }
+    }
+
+    private func openAppleHealthAppOrSettings() {
+        guard let healthURL = URL(string: "x-apple-health://") else {
+            openAppSystemSettings()
+            return
+        }
+        UIApplication.shared.open(healthURL, options: [:]) { success in
+            if !success {
+                Task { @MainActor in
+                    openAppSystemSettings()
+                }
+            }
+        }
+    }
+
+    private func openAppSystemSettings() {
+        guard let settingsURL = URL(string: UIApplication.openSettingsURLString) else { return }
+        UIApplication.shared.open(settingsURL)
     }
 
     private func metricPill(title: String, value: String) -> some View {

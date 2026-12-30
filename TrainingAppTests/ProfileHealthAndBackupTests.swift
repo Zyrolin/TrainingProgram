@@ -880,11 +880,82 @@ struct ProfileHealthAndBackupTests {
         #expect(offlineAssessment.recoveryComponentScore == nil)
         #expect(offlineAssessment.overallScore >= 80)
     }
+
+    @Test func connectAndRefreshRecoveryWorksAfterDecliningOnboardingOrSystemHealthPrompt() async throws {
+        let container = try makeInMemoryContainer()
+        let context = container.mainContext
+        let suiteName = "RecoveryAfterDeclineTests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let now = Date()
+        let today = Calendar.current.startOfDay(for: now)
+
+        // Сценарій А: користувач спочатку відхилив онбординг у додатку («Вводити дані вручну»),
+        // а потім натиснув «Підтягнути сон і відновлення з Apple Здоров'я» і надав доступ у системному вікні
+        let populatedSnapshot = HealthKitRecoverySnapshot(
+            dailyMetrics: [
+                DailyHealthRecoveryMetrics(
+                    date: today,
+                    sleepHours: 7.8,
+                    deepAndRemHours: 2.2,
+                    hrvSDNNms: 63.0,
+                    restingHeartRateBpm: 53.0
+                )
+            ],
+            baselineHRVms: 59.0,
+            baselineRestingHRBpm: 55.0,
+            fetchedAt: now
+        )
+        let storeA = MockHealthKitStore(
+            isHealthDataAvailable: true,
+            latestHeightCm: 182.0,
+            latestBodyMassKg: 78.0,
+            recoverySnapshot: populatedSnapshot
+        )
+        storeA.shouldPromptForAuthorization = true
+
+        let serviceA = HealthKitService(store: storeA, userDefaults: defaults)
+        serviceA.skipOnboarding()
+        #expect(!serviceA.isAutoSyncEnabled)
+
+        let syncedA = await serviceA.connectAndRefreshRecovery(existingProfile: nil, in: context, now: now)
+        #expect(serviceA.isAutoSyncEnabled)
+        #expect(syncedA?.hasAnyData == true)
+        #expect(!serviceA.recoveryRequiresSettingsRedirect)
+        #expect(serviceA.recoveryStatusMessage == nil)
+        let profileA = try #require(try context.fetch(FetchDescriptor<AthleteProfile>()).first)
+        #expect(profileA.bodyWeightKg == 78.0)
+
+        // Сценарій Б: користувач раніше натиснув «Не дозволяти» у системному вікні iOS (shouldRequestAuthorization == false),
+        // тому повторний запит повертає порожній результат і має показати підказку з переходом у додаток «Здоров'я»
+        let storeB = MockHealthKitStore(
+            isHealthDataAvailable: true,
+            latestHeightCm: nil,
+            latestBodyMassKg: nil,
+            recoverySnapshot: .empty(now: now)
+        )
+        storeB.shouldPromptForAuthorization = false
+
+        let serviceB = HealthKitService(store: storeB, userDefaults: defaults)
+        _ = await serviceB.connectAndRefreshRecovery(existingProfile: profileA, in: context, now: now)
+        #expect(serviceB.isAutoSyncEnabled)
+        #expect(serviceB.recoveryRequiresSettingsRedirect)
+        #expect(serviceB.recoveryStatusMessage != nil)
+
+        // Коли користувач увімкнув доступ у додатку «Здоров'я» і повернувся у застосунок — дані підтягуються і попередження зникає
+        storeB.recoverySnapshot = populatedSnapshot
+        _ = await serviceB.refreshAnthropometryIfAutoSyncEnabled(in: context, now: now)
+        #expect(serviceB.recoverySnapshot?.hasAnyData == true)
+        #expect(!serviceB.recoveryRequiresSettingsRedirect)
+        #expect(serviceB.recoveryStatusMessage == nil)
+    }
 }
 
 @MainActor
 private final class MockHealthKitStore: HealthKitStoreProtocol {
     var isHealthDataAvailable: Bool
+    var shouldPromptForAuthorization: Bool = true
     var latestBodyMassKg: Double?
     var latestHeightCm: Double?
 
@@ -910,8 +981,13 @@ private final class MockHealthKitStore: HealthKitStoreProtocol {
         self.recoverySnapshot = recoverySnapshot
     }
 
+    func shouldRequestAuthorization() async -> Bool {
+        shouldPromptForAuthorization
+    }
+
     func requestAuthorization() async throws {
         authorizationRequestCount += 1
+        shouldPromptForAuthorization = false
     }
 
     func fetchLatestBodyMassKg() async throws -> Double? {

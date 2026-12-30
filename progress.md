@@ -5,7 +5,7 @@
 Updated: 2026-12-30
 
 ## Current Status
-Completed **Stage 1**, **Stage 2**, **Stage 3 (3.1–3.5)**, automated checks of **Stage 4**, **Stage 5 (5.1–5.3)**, **Stage 6**, **Stage 7**, **Stage 8**, **Stage 9**, and **Stage 10 (Apple Watch Integration)**. Both `iOS` (`17.0+`) and `watchOS` (`10.0+`) targets compile with **0 errors, 0 warnings** and pass all unit tests (**`68/68 passed`**). Next step — **Stage 11 (Workout Builder Compactness, Unified Sprint Input & Assistant Prompt Analysis)**.
+Completed **Stage 1**, **Stage 2**, **Stage 3 (3.1–3.5)**, automated checks of **Stage 4**, **Stage 5 (5.1–5.3)**, **Stage 6**, **Stage 7**, **Stage 8**, **Stage 9**, and **Stage 10 (Apple Watch Integration)**, plus fixed post-decline Apple Health connection from `StatusView`. Both `iOS` (`17.0+`) and `watchOS` (`10.0+`) targets compile with **0 errors, 0 warnings** and pass all unit tests (**`69/69 passed`**). Next step — **Stage 11 (Workout Builder Compactness, Unified Sprint Input & Assistant Prompt Analysis)**.
 
 ## Completed Milestones (Key Commits)
 - `edda098`, `235fe86` — baseline MVP (workouts, jumps, lists).
