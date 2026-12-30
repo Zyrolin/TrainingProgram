@@ -86,8 +86,7 @@ struct AddWorkoutView: View {
             List {
                 templatesSection
                 liveWorkoutSection
-                workoutTitleSection
-                exerciseBuilderSection
+                newWorkoutSection
                 draftExercisesSection
                 saveWorkoutSection
                 if let completedWorkout = activeCompletedWorkout {
@@ -171,90 +170,85 @@ struct AddWorkoutView: View {
 
     private var templatesSection: some View {
         Section {
-            Picker("Шаблон", selection: selectedTemplateBinding) {
-                Text("Не використовувати").tag(nil as Template?)
-                ForEach(templates) { template in
-                    Text(template.name).tag(template as Template?)
+            HStack(spacing: 8) {
+                Picker("Шаблон", selection: selectedTemplateBinding) {
+                    Text("Не використовувати").tag(nil as Template?)
+                    ForEach(templates) { template in
+                        Text(template.name).tag(template as Template?)
+                    }
+                }
+
+                if let selectedTemplate {
+                    Button {
+                        templateToEdit = selectedTemplate
+                    } label: {
+                        Image(systemName: "slider.horizontal.3")
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .accessibilityLabel("Редагувати обраний шаблон")
+
+                    Button(role: .destructive) {
+                        deleteTemplate(selectedTemplate)
+                    } label: {
+                        Image(systemName: "trash")
+                            .frame(width: 28, height: 28)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .accessibilityLabel("Видалити обраний шаблон")
                 }
             }
-            .frame(minHeight: 36)
+            .frame(minHeight: 34)
 
-            if !workouts.isEmpty {
-                Menu {
-                    ForEach(Array(workouts.prefix(15))) { pastWorkout in
-                        Button {
-                            applyRepeatedWorkout(pastWorkout)
-                        } label: {
-                            let dateText = pastWorkout.date.formatted(date: .numeric, time: .omitted)
-                            Text("\(pastWorkout.name) • \(dateText)")
+            HStack(spacing: 8) {
+                if !workouts.isEmpty {
+                    Menu {
+                        ForEach(Array(workouts.prefix(15))) { pastWorkout in
+                            Button {
+                                applyRepeatedWorkout(pastWorkout)
+                            } label: {
+                                let dateText = pastWorkout.date.formatted(date: .numeric, time: .omitted)
+                                Text("\(pastWorkout.name) • \(dateText)")
+                            }
                         }
-                    }
-                } label: {
-                    HStack(spacing: 8) {
+                    } label: {
                         Label(
-                            activeRepeatedWorkout.map { "Повтор: «\($0.name)»" }
-                                ?? "Повторити виконане тренування",
-                            systemImage: "arrow.clockwise.circle"
+                            activeRepeatedWorkout.map { "Повтор: \($0.name)" } ?? "Повторити",
+                            systemImage: "arrow.clockwise"
                         )
-                        .font(.subheadline)
-
-                        Spacer()
-
-                        Image(systemName: "chevron.up.chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.tertiary)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(minHeight: 36)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
                 }
-                .buttonStyle(.borderless)
-            }
 
-            if let selectedTemplate {
                 Button {
-                    templateToEdit = selectedTemplate
+                    showAddTemplate = true
                 } label: {
-                    Label("Редагувати обраний шаблон", systemImage: "slider.horizontal.3")
-                        .font(.subheadline)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .frame(minHeight: 36)
-                        .contentShape(Rectangle())
+                    Label("Шаблон", systemImage: "plus")
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
 
-                Button(role: .destructive) {
-                    deleteTemplate(selectedTemplate)
+                Spacer(minLength: 4)
+
+                Button {
+                    assistantInitialPrompt = nil
+                    showAssistant = true
                 } label: {
-                    Label("Видалити обраний шаблон", systemImage: "trash")
-                        .font(.subheadline)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .frame(minHeight: 36)
-                        .contentShape(Rectangle())
+                    Label("План", systemImage: "sparkles")
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
-
-            Button {
-                showAddTemplate = true
-            } label: {
-                Label("Додати шаблон", systemImage: "plus.circle")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(minHeight: 36)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-
-            Button {
-                assistantInitialPrompt = nil
-                showAssistant = true
-            } label: {
-                Label("Згенерувати план з офлайн-асистентом", systemImage: "sparkles")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(minHeight: 36)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
+            .padding(.vertical, 2)
         } header: {
             Text("Шаблони тренувань")
         } footer: {
@@ -352,19 +346,14 @@ struct AddWorkoutView: View {
         }
     }
 
-    private var workoutTitleSection: some View {
+    private var newWorkoutSection: some View {
         Section("Нове тренування") {
             TextField("Назва тренування (необов'язково)", text: $customWorkoutName)
                 .frame(minHeight: 36)
-        }
-    }
 
-    private var exerciseBuilderSection: some View {
-        Section("Додати вправу") {
             ExerciseBuilderSectionContent(
                 builderDraft: $builderDraft,
                 workouts: workouts,
-                templates: templates,
                 customExercises: customExercises,
                 addButtonTitle: "Додати вправу до тренування",
                 prefillFromHistory: true,
@@ -599,7 +588,7 @@ struct AddWorkoutView: View {
         AthleteProfile.dismissKeyboard()
 
         guard !builderDraft.trimmedName.isEmpty else {
-            presentError("Оберіть вправу з бази вправ.")
+            presentError("Оберіть вправу.")
             return false
         }
 
@@ -638,7 +627,7 @@ struct AddWorkoutView: View {
 
         for draft in draftExercises {
             if draft.trimmedName.isEmpty {
-                presentError("Оберіть вправу з бази для кожного рядка тренування.")
+                presentError("Оберіть вправу для кожного рядка тренування.")
                 return
             }
             if draft.parsedSetWeights == nil {

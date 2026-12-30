@@ -54,83 +54,54 @@ struct DeterministicTrainingAssistantEngine: TrainingAssistantEngineProtocol {
         context: AssistantContextSnapshot
     ) async throws -> AssistantResponseDraft {
         let query = WorkoutAnalytics.normalizedExerciseKey(userMessage)
+        let intent = AssistantPromptAnalyzer.classify(userMessage)
         let equipmentFilter = Self.detectEquipmentFilter(in: query)
         let categoryFilter = Self.detectCategoryFilter(in: query)
 
-        if Self.isPlanRequest(query) {
+        switch intent {
+        case .workoutPlan:
             return buildPlanResponse(
                 query: query,
                 equipmentFilter: equipmentFilter,
                 context: context
             )
-        }
-
-        if Self.isSessionAdditionRequest(query) {
+        case .complementSession:
             return buildSessionAdditionsResponse(
                 equipmentFilter: equipmentFilter,
                 categoryFilter: categoryFilter,
                 context: context
             )
-        }
-
-        if Self.isReadinessAnalysisRequest(query) {
+        case .readinessAnalysis:
             return buildReadinessResponse(
                 equipmentFilter: equipmentFilter,
                 context: context
             )
+        case .exerciseRecommendation:
+            return buildFoundationalRecommendationsResponse(
+                equipmentFilter: equipmentFilter,
+                categoryFilter: categoryFilter,
+                context: context
+            )
+        case .generalCoachingQuestion:
+            return buildGeneralCoachingResponse(
+                query: query,
+                context: context
+            )
         }
-
-        return buildFoundationalRecommendationsResponse(
-            equipmentFilter: equipmentFilter,
-            categoryFilter: categoryFilter,
-            context: context
-        )
     }
 
     // MARK: - Класифікація запиту
 
-    static func isPlanRequest(_ normalizedQuery: String) -> Bool {
-        let planTokens = [
-            "план",
-            "шаблон",
-            "програм",
-            "склади",
-            "згенеруй",
-            "створи тренування",
-            "підготуй тренування",
-            "тренування на "
-        ]
-        return planTokens.contains { normalizedQuery.contains($0) }
+    static func isPlanRequest(_ rawOrNormalizedQuery: String) -> Bool {
+        AssistantPromptAnalyzer.classify(rawOrNormalizedQuery) == .workoutPlan
     }
 
-    static func isSessionAdditionRequest(_ normalizedQuery: String) -> Bool {
-        let additionTokens = [
-            "доповн",
-            "додати",
-            "додай",
-            "поточне тренування",
-            "поточну сесі",
-            "до сесі",
-            "ще вправ",
-            "чим закрити",
-            "збалансувати"
-        ]
-        return additionTokens.contains { normalizedQuery.contains($0) }
+    static func isSessionAdditionRequest(_ rawOrNormalizedQuery: String) -> Bool {
+        AssistantPromptAnalyzer.classify(rawOrNormalizedQuery) == .complementSession
     }
 
-    static func isReadinessAnalysisRequest(_ normalizedQuery: String) -> Bool {
-        let readinessTokens = [
-            "стан",
-            "готовн",
-            "аналіз",
-            "цнс",
-            "втом",
-            "eur",
-            "rsi",
-            "мій прогрес",
-            "огляд"
-        ]
-        return readinessTokens.contains { normalizedQuery.contains($0) }
+    static func isReadinessAnalysisRequest(_ rawOrNormalizedQuery: String) -> Bool {
+        AssistantPromptAnalyzer.classify(rawOrNormalizedQuery) == .readinessAnalysis
     }
 
     static func detectWorkoutFocus(
@@ -592,6 +563,68 @@ struct DeterministicTrainingAssistantEngine: TrainingAssistantEngineProtocol {
             text: message,
             backendMode: .deterministicCatalog,
             recommendedExercises: exercises,
+            generatedPlan: nil
+        )
+    }
+
+    // MARK: - Загальні тренерські запитання (без генерації шаблону)
+
+    private func buildGeneralCoachingResponse(
+        query: String,
+        context: AssistantContextSnapshot
+    ) -> AssistantResponseDraft {
+        if query.contains("відпочин") || query.contains("пауз") || query.contains("між підход") {
+            return AssistantResponseDraft(
+                text: "Орієнтири відпочинку між робочими підходами:\n\n• Максимальна сила та вибухова робота / спринти (1–5 повт.): 3–5 хв для повного відновлення КрФ та ЦНС.\n• Базова гіпертрофія та сила (6–10 повт.): 2–3 хв.\n• Допоміжні вправи та кор (10–15 повт. або утримання): 60–90 с.",
+                backendMode: .deterministicCatalog,
+                recommendedExercises: [],
+                generatedPlan: nil
+            )
+        }
+
+        if query.contains("планк") || query.contains("технік") {
+            if let matchedItem = context.catalogItem(matching: query) {
+                let weightNote = context.suggestedWorkingWeight(for: matchedItem)
+                    .map { " Остання зафіксована робоча вага у вашій історії: \(WorkoutDraftExercise.formatWeight($0)) кг." } ?? ""
+                return AssistantResponseDraft(
+                    text: "Вправа «\(matchedItem.name)» належить до категорії «\(matchedItem.category.rawValue)» (обладнання: \(matchedItem.equipment.rawValue), облік: \(matchedItem.measurementType.rawValue)). Контролюйте стабільне положення корпусу, повну амплітуду без ривків та рівномірне дихання.\(weightNote)",
+                    backendMode: .deterministicCatalog,
+                    recommendedExercises: [],
+                    generatedPlan: nil
+                )
+            }
+            return AssistantResponseDraft(
+                text: "Для якісної техніки тримайте нейтральне положення хребта, напружуйте прес і сідниці та уникайте втрати швидкості або форми в останніх повторах (залишайте 1–2 повтори в запасі, RIR 1–2).",
+                backendMode: .deterministicCatalog,
+                recommendedExercises: [],
+                generatedPlan: nil
+            )
+        }
+
+        if query.contains("шаблон") {
+            let namesText = context.existingTemplateNames.isEmpty
+                ? "У вас поки немає збережених шаблонів."
+                : "Ваші збережені шаблони (\(context.existingTemplateNames.count)): \(context.existingTemplateNames.joined(separator: ", "))."
+            return AssistantResponseDraft(
+                text: "\(namesText)\n\nЯкщо хочете створити новий — напишіть, наприклад: «Склади план тренування на ноги» або «Створи шаблон на верх тіла».",
+                backendMode: .deterministicCatalog,
+                recommendedExercises: [],
+                generatedPlan: nil
+            )
+        }
+
+        let namePrefix = context.athleteName.map { "\($0), чим" } ?? "Чим"
+        let text = """
+        \(namePrefix) можу допомогти? Ось що я вмію офлайн:
+        • Проаналізувати готовність за тренуваннями, стрибками (ЦНС, EUR, RSI) і спринтами — запитайте «Проаналізуй мій стан».
+        • Підібрати базові вправи або заміну під ваш інвентар — «Порадь вправи на спину» чи «Базові вправи з гантелями».
+        • Доповнити поточну сесію — «Доповни поточне тренування».
+        • Скласти готовий шаблон лише тоді, коли він потрібен — «Склади план на ноги».
+        """
+        return AssistantResponseDraft(
+            text: text,
+            backendMode: .deterministicCatalog,
+            recommendedExercises: [],
             generatedPlan: nil
         )
     }

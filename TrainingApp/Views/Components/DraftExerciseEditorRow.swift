@@ -110,7 +110,7 @@ struct DraftExerciseEditorRow: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .accessibilityLabel("Обрати вправу з бази")
+            .accessibilityLabel("Обрати вправу")
 
             if let onDelete {
                 Button(role: .destructive) {

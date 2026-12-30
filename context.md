@@ -45,12 +45,12 @@
     - `AssistantContextSnapshot.swift`, `AssistantRecommendedExercise.swift`, `AssistantWorkoutPlan.swift`, `AssistantResponseDraft.swift`, `AssistantChatMessage.swift` — value snapshots, recommended exercises, workout plans, and chat message DTOs for the offline training assistant.
     - `WatchWorkoutSetItem.swift`, `WatchWorkoutExerciseItem.swift`, `WatchActiveWorkoutSnapshot.swift`, `WatchWorkoutCommand.swift` — `Codable` wire payloads for bidirectional iPhone ↔ Apple Watch active-workout and set-completion sync.
   - `Enums/`:
-    - `AppTab.swift`, `HistoryCategory.swift`, `ExerciseCategory.swift`, `EquipmentType.swift`, `ExerciseMeasurementType.swift`, `JumpType.swift`, `JumpMeasurementMode.swift`, `JumpChartMetric.swift`, `EURInterpretationLevel.swift`, `SprintMeasurementMode.swift`, `SprintStartType.swift`, `SprintSurface.swift`, `SprintStopwatchState.swift`, `SprintAudioPhase.swift`, `SprintChartMetric.swift`, `WorkoutChartMetric.swift`, `WorkoutHealthActivityType.swift`, `ProgressPeriod.swift`, `CNSReadinessLevel.swift`, `AthleteReadinessLevel.swift`, `ReadinessChartMode.swift`, `BodyWeightSaveOutcome.swift`, `AthleteProfileSaveOutcome.swift`, `BackupExportFormat.swift`, `AssistantMessageRole.swift`, `AssistantBackendMode.swift`, `AssistantWorkoutFocus.swift`, `AssistantQuickPrompt.swift`, `TrainingAssistantError.swift`, `WatchWorkoutCommandKind.swift`.
+    - `AppTab.swift`, `HistoryCategory.swift`, `ExerciseCategory.swift`, `EquipmentType.swift`, `ExerciseMeasurementType.swift`, `JumpType.swift`, `JumpMeasurementMode.swift`, `JumpChartMetric.swift`, `EURInterpretationLevel.swift`, `SprintMeasurementMode.swift`, `SprintStartType.swift`, `SprintSurface.swift`, `SprintStopwatchState.swift`, `SprintAudioPhase.swift`, `SprintChartMetric.swift`, `WorkoutChartMetric.swift`, `WorkoutHealthActivityType.swift`, `ProgressPeriod.swift`, `CNSReadinessLevel.swift`, `AthleteReadinessLevel.swift`, `ReadinessChartMode.swift`, `BodyWeightSaveOutcome.swift`, `AthleteProfileSaveOutcome.swift`, `BackupExportFormat.swift`, `AssistantMessageRole.swift`, `AssistantBackendMode.swift`, `AssistantWorkoutFocus.swift`, `AssistantQuickPrompt.swift`, `AssistantPromptIntent.swift`, `TrainingAssistantError.swift`, `WatchWorkoutCommandKind.swift`.
   - `Interfaces/`:
     - `JumpProtocol.swift`, `GroundContactJump.swift`, `RSIMeasurableJump.swift`, `HealthKitStoreProtocol.swift`, `TrainingAssistantEngineProtocol.swift`, `WatchConnectivityTransportProtocol.swift`.
 - `Services/`:
   - `Analytics/` — `StatusAnalytics`, `WorkoutAnalytics`, `JumpAnalytics`, `SprintAnalytics`.
-  - `Assistant/` — `TrainingAssistantService`, `FoundationModelsAssistantEngine`, `FoundationModelAssistantPayload`, `FoundationModelExerciseSpec`, `DeterministicTrainingAssistantEngine`.
+  - `Assistant/` — `TrainingAssistantService`, `AssistantPromptAnalyzer`, `FoundationModelsAssistantEngine`, `FoundationModelAssistantPayload`, `FoundationModelExerciseSpec`, `DeterministicTrainingAssistantEngine`.
   - `Jump/` — `JumpRegistry`, `JumpVideoAnalyzer`.
   - `Sprint/` — `SprintStopwatch`, `SprintAudioStarter`, `SprintVideoAnalyzer`.
   - `Video/` — `TransferredVideoMovie`, `VideoFrameScrubber`.
@@ -59,9 +59,9 @@
   - `HealthKit/` — `AppleHealthStoreAdapter`, `HealthKitService`.
   - `Backup/` — `AutoBackupService`, `BackupExportDocument`, `LocalBackupService`.
 - `Views/`:
-  - `Add/` — `AddWorkoutView`, `AddTemplateView`, `AddJumpRecordView`, `ManualSprintView`.
+  - `Add/` — `AddWorkoutView`, `AddTemplateView`, `AddJumpRecordView`.
   - `Edit/` — `EditWorkoutView`, `EditTemplateView`, `EditJumpRecordView`, `SprintDetailView`.
-  - `Components/` — `DraftExerciseEditorRow`, `ExerciseBuilderSectionContent`, `ExerciseCatalogPickerView`, `VideoFrameScrubberSection`, `JumpVideoMeasurementSection`, `SprintVideoMeasurementSection`, `AthleteProfileSection`, `ProfileToolbarModifier`, `HealthKitOnboardingSheet`, `AthleteReadinessChartCard`, `CNSReadinessCard`, `EURSummaryCard`, `JumpPersonalRecordsGrid`, `SprintPersonalRecordsGrid`, `WorkoutHistoryRow`, `JumpHistoryRow`, `SprintHistoryRow`, `BackupMenuButton`, `AssistantMessageBubbleView`, `AssistantPlanCardView`.
+  - `Components/` — `DraftExerciseEditorRow`, `ExerciseBuilderSectionContent`, `ExerciseCatalogPickerView`, `VideoFrameScrubberSection`, `JumpVideoMeasurementSection`, `SprintManualMeasurementSection`, `SprintVideoMeasurementSection`, `AthleteProfileSection`, `ProfileToolbarModifier`, `HealthKitOnboardingSheet`, `AthleteReadinessChartCard`, `CNSReadinessCard`, `EURSummaryCard`, `JumpPersonalRecordsGrid`, `SprintPersonalRecordsGrid`, `WorkoutHistoryRow`, `JumpHistoryRow`, `SprintHistoryRow`, `BackupMenuButton`, `AssistantMessageBubbleView`, `AssistantPlanCardView`.
   - `Screens/` — `MainTabView`, `StatusView`, `ProfileView`, `SprintView`, `ProgressDashboardView`, `TrainingAssistantView`.
 - `TrainingAppTests/`:
   - `Training_trackerTests.swift`, `WorkoutTests.swift`, `JumpTests.swift`, `SprintTests.swift`, `ProfileHealthAndBackupTests.swift`, `TrainingAssistantTests.swift`, `WatchWorkoutSyncTests.swift`.

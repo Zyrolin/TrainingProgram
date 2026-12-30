@@ -19,7 +19,6 @@ struct SprintView: View {
     @State private var runNotes: String = ""
     @State private var splitDistancesInput: String = ""
 
-    @State private var showManualEntry = false
     @State private var lastSavedSprint: SprintRecord?
 
     @State private var showAlert = false
@@ -70,25 +69,8 @@ struct SprintView: View {
                 }
             }
             .navigationTitle("Спринти")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showManualEntry = true
-                    } label: {
-                        Label("Ручний ввід", systemImage: "plus.circle")
-                    }
-                    .disabled(stopwatch.isRunning || audioStarter.isRunning)
-                }
-            }
             .profileToolbar()
             .scrollDismissesKeyboard(.interactively)
-            .sheet(isPresented: $showManualEntry) {
-                ManualSprintView(
-                    initialDistance: activeDistance,
-                    initialStartType: startType,
-                    initialSurface: surface
-                )
-            }
             .alert("Увага", isPresented: $showAlert) {
                 Button("Зрозуміло", role: .cancel) {}
             } message: {
@@ -203,6 +185,23 @@ struct SprintView: View {
             .disabled(stopwatch.isRunning || audioStarter.isRunning)
 
             switch measurementMode {
+            case .manual:
+                SprintManualMeasurementSection(
+                    activeDistance: activeDistance,
+                    runNotes: $runNotes,
+                    onValidationError: { message in
+                        alertMessage = message
+                        showAlert = true
+                    },
+                    onSaveRun: { elapsed, date, splits, explicitMarks in
+                        saveSprintRun(
+                            elapsed: elapsed,
+                            date: date,
+                            splits: splits,
+                            explicitSplitDistances: explicitMarks
+                        )
+                    }
+                )
             case .stopwatch:
                 stopwatchContent
             case .video:
@@ -218,7 +217,14 @@ struct SprintView: View {
                 }
             }
         } header: {
-            Text(measurementMode == .stopwatch ? "Секундомір" : "Відеоаналіз забігу")
+            switch measurementMode {
+            case .manual:
+                Text("Ручний ввід забігу")
+            case .stopwatch:
+                Text("Секундомір")
+            case .video:
+                Text("Відеоаналіз забігу")
+            }
         }
     }
 
@@ -296,30 +302,19 @@ struct SprintView: View {
         } else {
             switch stopwatch.state {
             case .idle:
-                HStack(spacing: 12) {
-                    Button {
-                        handleStartPressed()
-                    } label: {
-                        Label(
-                            isAudioStartEnabled ? "Аудіо-старт" : "Старт",
-                            systemImage: isAudioStartEnabled ? "speaker.wave.2.fill" : "play.fill"
-                        )
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(isAudioStartEnabled ? .orange : .green)
-
-                    Button {
-                        showManualEntry = true
-                    } label: {
-                        Label("Вручну", systemImage: "square.and.pencil")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.vertical, 6)
-                    }
-                    .buttonStyle(.bordered)
+                Button {
+                    handleStartPressed()
+                } label: {
+                    Label(
+                        isAudioStartEnabled ? "Аудіо-старт" : "Старт",
+                        systemImage: isAudioStartEnabled ? "speaker.wave.2.fill" : "play.fill"
+                    )
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
                 }
+                .buttonStyle(.borderedProminent)
+                .tint(isAudioStartEnabled ? .orange : .green)
 
             case .running:
                 HStack(spacing: 12) {
@@ -502,7 +497,12 @@ struct SprintView: View {
     }
 
     @discardableResult
-    private func saveSprintRun(elapsed: Double, splits: [Double]) -> Bool {
+    private func saveSprintRun(
+        elapsed: Double,
+        date: Date = Date(),
+        splits: [Double],
+        explicitSplitDistances: [Double]? = nil
+    ) -> Bool {
         AthleteProfile.dismissKeyboard()
 
         guard let distance = activeDistance, distance > 0 else {
@@ -516,23 +516,26 @@ struct SprintView: View {
             return false
         }
 
-        let trimmedSplitMarks = splitDistancesInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        var parsedSplitMarks: [Double]? = nil
-        if !trimmedSplitMarks.isEmpty && !splits.isEmpty {
-            guard let marks = SprintAnalytics.parseSplitDistanceMarks(
-                trimmedSplitMarks,
-                expectedCount: splits.count,
-                totalDistance: distance
-            ) else {
-                alertMessage = "Вкажіть \(splits.count) зростаючі відмітки дистанції (менші за \(SprintHistoryRow.formatDistance(distance)) м) або залиште поле порожнім для рівного поділу."
-                showAlert = true
-                return false
+        var parsedSplitMarks: [Double]? = explicitSplitDistances
+        if parsedSplitMarks == nil {
+            let trimmedSplitMarks = splitDistancesInput.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedSplitMarks.isEmpty && !splits.isEmpty {
+                guard let marks = SprintAnalytics.parseSplitDistanceMarks(
+                    trimmedSplitMarks,
+                    expectedCount: splits.count,
+                    totalDistance: distance
+                ) else {
+                    alertMessage = "Вкажіть \(splits.count) зростаючі відмітки дистанції (менші за \(SprintHistoryRow.formatDistance(distance)) м) або залиште поле порожнім для рівного поділу."
+                    showAlert = true
+                    return false
+                }
+                parsedSplitMarks = marks
             }
-            parsedSplitMarks = marks
         }
 
         let cleanNotes = runNotes.trimmingCharacters(in: .whitespacesAndNewlines)
         let record = SprintRecord(
+            date: date,
             distance: distance,
             time: elapsed,
             splits: splits,

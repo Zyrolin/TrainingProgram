@@ -63,7 +63,8 @@ struct SprintTests {
         #expect(SprintStopwatch.formatTime(65.40) == "1:05.40")
         #expect(SprintStopwatch.formatPreciseSeconds(0.54) == "0.540")
         #expect(SprintStopwatch.formatPreciseSeconds(-2.0) == "0.000")
-        #expect(SprintMeasurementMode.allCases == [.stopwatch, .video])
+        #expect(SprintMeasurementMode.allCases == [.manual, .stopwatch, .video])
+        #expect(SprintMeasurementMode.allCases.map(\.rawValue) == ["Ручний", "Секундомір", "Відео"])
     }
 
     @Test func parseDecimalSupportsDotAndComma() {

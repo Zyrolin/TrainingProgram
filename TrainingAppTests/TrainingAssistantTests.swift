@@ -363,6 +363,53 @@ struct TrainingAssistantTests {
         #expect(fallbackReply.text.contains("EUR"))
         #expect(!fallbackReply.recommendedExercises.isEmpty)
     }
+
+    @Test func promptAnalyzerClassifiesIntentsAndPreventsUnwantedTemplateGeneration() async throws {
+        // Явні запити на план / шаблон
+        #expect(AssistantPromptAnalyzer.classify("Склади план тренування на ноги") == .workoutPlan)
+        #expect(AssistantPromptAnalyzer.classify("Згенеруй шаблон на верх тіла") == .workoutPlan)
+        #expect(AssistantPromptAnalyzer.classify("Програма тренувань на все тіло") == .workoutPlan)
+
+        // Запити, які НЕ повинні помилково створювати шаблон (зокрема «планка», «які шаблони», «чи варто»)
+        #expect(AssistantPromptAnalyzer.classify("Як правильно робити планку?") == .generalCoachingQuestion)
+        #expect(AssistantPromptAnalyzer.classify("Які шаблони у мене є?") == .generalCoachingQuestion)
+        #expect(AssistantPromptAnalyzer.classify("Скільки відпочивати між підходами?") == .generalCoachingQuestion)
+        #expect(AssistantPromptAnalyzer.classify("Привіт!") == .generalCoachingQuestion)
+        #expect(AssistantPromptAnalyzer.classify("Чи варто сьогодні тренуватися?") == .readinessAnalysis)
+        #expect(AssistantPromptAnalyzer.classify("Порадь базові вправи на спину") == .exerciseRecommendation)
+        #expect(AssistantPromptAnalyzer.classify("Доповни поточне тренування") == .complementSession)
+
+        let existingTemplate = Template(name: "Сила ніг", exercises: [])
+        let snapshot = AssistantContextSnapshot.build(
+            workouts: [],
+            jumps: [],
+            sprints: [],
+            templates: [existingTemplate]
+        )
+        let service = TrainingAssistantService(
+            primaryEngine: nil,
+            fallbackEngine: DeterministicTrainingAssistantEngine(),
+            includeWelcomeMessage: false
+        )
+
+        for nonPlanPrompt in [
+            "Привіт!",
+            "Як правильно робити планку?",
+            "Які шаблони у мене є?",
+            "Скільки відпочивати між підходами?",
+            "Проаналізуй мій стан",
+            "Порадь вправи на спину",
+            "Доповни поточне тренування"
+        ] {
+            let reply = try #require(await service.sendMessage(nonPlanPrompt, context: snapshot))
+            #expect(reply.generatedPlan == nil)
+        }
+
+        let explicitPlanReply = try #require(
+            await service.sendMessage("Склади план тренування на верх тіла", context: snapshot)
+        )
+        #expect(explicitPlanReply.generatedPlan != nil)
+    }
 }
 
 private struct MockAssistantEngine: TrainingAssistantEngineProtocol {

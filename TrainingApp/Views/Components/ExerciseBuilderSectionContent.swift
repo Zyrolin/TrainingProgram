@@ -8,7 +8,6 @@ struct ExerciseBuilderSectionContent: View {
     @Binding var builderDraft: WorkoutDraftExercise
 
     let workouts: [WorkoutRecord]
-    let templates: [Template]
     let customExercises: [CustomExercise]
     let addButtonTitle: String
     var prefillFromHistory: Bool = true
@@ -19,15 +18,6 @@ struct ExerciseBuilderSectionContent: View {
 
     private var trimmedExerciseName: String {
         builderDraft.trimmedName
-    }
-
-    private var quickSuggestions: [String] {
-        ExerciseCatalog.quickSuggestions(
-            query: "",
-            workouts: workouts,
-            templates: templates,
-            customExercises: customExercises
-        )
     }
 
     private var totalCatalogCount: Int {
@@ -54,7 +44,7 @@ struct ExerciseBuilderSectionContent: View {
                     .font(.body.weight(.semibold))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(trimmedExerciseName.isEmpty ? "Обрати вправу з бази" : trimmedExerciseName)
+                    Text(trimmedExerciseName.isEmpty ? "Обрати вправу" : trimmedExerciseName)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .multilineTextAlignment(.leading)
@@ -94,34 +84,6 @@ struct ExerciseBuilderSectionContent: View {
         .sheet(isPresented: $showCatalogPicker) {
             ExerciseCatalogPickerView { (item: CatalogExerciseItem) in
                 selectCatalogItem(item)
-            }
-        }
-
-        if !quickSuggestions.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(quickSuggestions, id: \.self) { suggestion in
-                        let isSelected = WorkoutAnalytics.normalizedExerciseKey(suggestion)
-                            == WorkoutAnalytics.normalizedExerciseKey(trimmedExerciseName)
-                        Button {
-                            selectExerciseName(suggestion)
-                        } label: {
-                            Text(suggestion)
-                                .font(.caption.weight(.medium))
-                                .lineLimit(1)
-                                .padding(.horizontal, 11)
-                                .padding(.vertical, 6)
-                                .background(
-                                    isSelected ? Color.accentColor.opacity(0.18) : Color(.secondarySystemFill),
-                                    in: Capsule()
-                                )
-                                .foregroundStyle(isSelected ? Color.accentColor : Color.primary)
-                        }
-                        .buttonStyle(.borderless)
-                        .fixedSize(horizontal: true, vertical: false)
-                    }
-                }
-                .padding(.vertical, 4)
             }
         }
 
@@ -312,15 +274,6 @@ struct ExerciseBuilderSectionContent: View {
         didPrefillFromHistory = builderDraft.applySelectedExercise(
             named: item.name,
             catalogItem: item,
-            customExercises: customExercises,
-            history: workouts,
-            prefillFromHistory: prefillFromHistory
-        )
-    }
-
-    private func selectExerciseName(_ selectedName: String) {
-        didPrefillFromHistory = builderDraft.applySelectedExercise(
-            named: selectedName,
             customExercises: customExercises,
             history: workouts,
             prefillFromHistory: prefillFromHistory

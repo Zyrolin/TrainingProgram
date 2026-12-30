@@ -11,7 +11,7 @@
 - **Purpose:** fast logging of strength sessions, reusable workout templates, and tracking of tonnage and exercise progression.
 - **Implemented capabilities:**
   - Create, view, edit (`EditTemplateView`), and delete workout templates (`Template`) containing ordered lists of exercises (`Exercise`).
-  - Workout builder (`AddWorkoutView`, `ExerciseBuilderSectionContent`): add exercises from the offline catalog, load a template, or repeat a past workout with automatic prefill of the latest executed sets/weights/targets without mutating the template; run an active workout timer (`ActiveWorkoutTracker`) alongside a live Apple Health session (`WorkoutHealthActivityType`) and export completed sessions to Apple Health (`HealthKit`). *(Merging `"Нове тренування"` with `"Додати вправу"`, removing previous-exercise chips, renaming `"Обрати вправу з бази"` to `"Обрати вправу"`, and compacting `"Повторити виконане тренування"` & `"Додати шаблон"`: Planned — Stage 11.)*
+  - Workout builder (`AddWorkoutView`, `ExerciseBuilderSectionContent`): compact template/repeat-workout toolbar, unified `"Нове тренування"` section combining workout title and exercise builder (`"Обрати вправу"` catalog picker without previous-exercise clutter), automatic prefill of the latest executed sets/weights/targets without mutating the template, live `ActiveWorkoutTracker` timer alongside an Apple Health session (`WorkoutHealthActivityType`), and post-workout export to Apple Health (`HealthKit`).
   - Per-set editing (`DraftExerciseEditorRow`, `ExerciseBuilderSectionContent`) inside `List`/`Form` with equipment (`EquipmentType`), measurement unit (`ExerciseMeasurementType`), forward-cascading weight updates, set completion checkboxes, and completed-exercise highlighting.
   - **Bundled offline base exercise catalog (`App/BuiltInExercises.json`, `ExerciseCatalog`, `CustomExercise`, `ExerciseCatalogPickerView`):** pre-populated JSON catalog of 53 foundational strength and track-and-field exercises in Ukrainian with filtering by category (`ExerciseCategory`) and equipment (`EquipmentType`), search by name/aliases, and quick selection:
     - bundled directly inside the app (`BuiltInExercises.json`) and available immediately offline after installation without downloads;
@@ -37,15 +37,15 @@
   - **Eccentric Utilization Ratio (`EUR = CMJ / SJ`):** compares best `CMJ` and `SJ` heights with reactivity vs. max-strength balance interpretation (`< 1.05`, `1.05–1.15`, `> 1.15`).
   - Full edit and delete support in history.
 
-### 2.3. Sprints (`SprintView`, `SprintVideoMeasurementSection`, `ManualSprintView`, `SprintDetailView`)
+### 2.3. Sprints (`SprintView`, `SprintManualMeasurementSection`, `SprintVideoMeasurementSection`, `SprintDetailView`)
 - **Purpose:** record sprint runs with splits, voice start commands, frame-by-frame video timing, and velocity profiling.
 - **Implemented capabilities:**
   - Distance presets (`10, 20, 30, 40, 60, 100 m`) plus custom distances.
-  - Start type (`SprintStartType`: standing, blocks, flying), surface (`SprintSurface`: track, indoor, turf, asphalt), and measurement mode (`SprintMeasurementMode`: `Секундомір` / `Відео`). *(Moving manual sprint entry into `SprintMeasurementMode` alongside stopwatch and video, matching Jumps: Planned — Stage 11.)*
+  - Start type (`SprintStartType`: standing, blocks, flying), surface (`SprintSurface`: track, indoor, turf, asphalt), and 3-way inline measurement mode (`SprintMeasurementMode`: `Ручний` / `Секундомір` / `Відео`), matching the Jumps measurement UX.
   - **Live stopwatch (`SprintStopwatch` — shared timer with jumps):** 60 fps updates (`TimelineView`), intermediate split capture, optional custom split distance marks (`splitDistances`) or automatic equal-segment division, and run notes.
   - **Voice audio starter (`SprintAudioStarter`):** speaks Ukrainian start commands (`«На старт»` → `«Увага»`), waits a randomized `1.2–2.5 s` hold, plays a dual-tone start signal via `AVAudioEngine` (audible even in silent mode) with haptic feedback, and starts the stopwatch simultaneously.
   - **Frame-by-frame sprint video analysis (`SprintVideoAnalyzer`, `SprintVideoMeasurementSection` built on `VideoFrameScrubber` and `VideoFrameScrubberSection`):** pick a video (`PhotosUI`), step `-5 / -1 / +1 / +5` frames or scrub slider, mark start frame, optional intermediate split frames (with custom meter marks), and finish frame, validate marker order, and compute total/segment times and speeds automatically into `SprintRecord`.
-  - Manual sprint entry (`ManualSprintView`) with live segment preview and detailed run view/editor (`SprintDetailView`).
+  - Inline manual sprint entry (`SprintManualMeasurementSection`) with live segment preview and detailed run view/editor (`SprintDetailView`).
   - Automatic average and segment speed computation (`m/s`, `km/h`), peak segment highlighting, per-distance PR badges, and distance filtering.
   - **Run analytics (`SprintAnalytics`, `SprintDetailView`):** segment breakdown table, `Swift Charts` velocity profile (`m/s` vs. distance `m` with reference run overlay), and comparison against PR or any other run at the same distance.
 
@@ -64,7 +64,7 @@
 - **Implemented capabilities:**
   - Accessible from both `Стан` (`StatusView`) and `Тренування` (`AddWorkoutView`), with live read access to local `WorkoutRecord`, `JumpRecord` (CNS readiness, `EUR`, `RSI`), `SprintRecord`, `CustomExercise`, `AthleteProfile`, and active workout `draftExercises`.
   - **100% on-device execution:** uses Apple `FoundationModels` (`SystemLanguageModel` / `LanguageModelSession` with `@Generable` structured outputs via `if #available(iOS 26.0, *)` while preserving the `iOS 17.0` deployment target) when Apple Intelligence is available on device, and seamlessly falls back to `DeterministicTrainingAssistantEngine` powered by `ExerciseCatalog` and local training analytics on unsupported devices.
-  - Saves generated workout plans directly as standard SwiftData `Template` entities (`savePlanAsTemplate`) with cloned `Exercise` records and historical working-weight prefill, and supports 1-tap insertion of suggested exercises or generated plans into the active workout builder. *(Strict prompt intent classification so templates are returned only when explicitly requested: Planned — Stage 11.)*
+  - Analyzes prompt intent (`AssistantPromptAnalyzer` / `AssistantPromptIntent`) before generation so full workout plans/templates (`AssistantWorkoutPlan`) are created strictly when explicitly requested, while general questions, readiness checks, and exercise queries return focused answers without unwanted template cards. Saves generated workout plans directly as standard SwiftData `Template` entities (`savePlanAsTemplate`) with cloned `Exercise` records and historical working-weight prefill, and supports 1-tap insertion of suggested exercises or generated plans into the active workout builder.
 
 ### 2.6. Apple Watch Companion & Standalone App (`TrainingAppWatch/`, `PhoneWatchWorkoutSyncService`)
 - **Purpose:** wrist-based view of the active strength workout with live elapsed timer and bidirectional set-completion syncing with the iPhone via local `WatchConnectivity`.

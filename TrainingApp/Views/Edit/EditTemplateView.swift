@@ -7,7 +7,6 @@ struct EditTemplateView: View {
     @Environment(\.dismiss) private var dismiss
 
     @Query(sort: \WorkoutRecord.date, order: .reverse) private var workouts: [WorkoutRecord]
-    @Query(sort: \Template.name, order: .forward) private var templates: [Template]
     @Query(sort: \CustomExercise.name, order: .forward) private var customExercises: [CustomExercise]
 
     let template: Template
@@ -50,7 +49,6 @@ struct EditTemplateView: View {
                     ExerciseBuilderSectionContent(
                         builderDraft: $builderDraft,
                         workouts: workouts,
-                        templates: templates,
                         customExercises: customExercises,
                         addButtonTitle: "Додати вправу",
                         prefillFromHistory: true,
@@ -120,7 +118,7 @@ struct EditTemplateView: View {
         AthleteProfile.dismissKeyboard()
 
         guard !builderDraft.trimmedName.isEmpty else {
-            presentError("Оберіть вправу з бази вправ.")
+            presentError("Оберіть вправу.")
             return false
         }
 
@@ -160,7 +158,7 @@ struct EditTemplateView: View {
 
         for draft in draftExercises {
             if draft.trimmedName.isEmpty {
-                presentError("Оберіть вправу з бази для кожного рядка шаблону.")
+                presentError("Оберіть вправу для кожного рядка шаблону.")
                 return
             }
             if draft.parsedSetWeights == nil {
